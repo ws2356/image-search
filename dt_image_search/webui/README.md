@@ -33,6 +33,12 @@ and token:
 cd dt_image_search/webui && DTS_DEV_PORT=8000 VITE_DTS_TOKEN=local-dev npm exec pnpm dev
 ```
 
+In browser dev mode, **添加文件夹** opens a prompt for an absolute folder path
+on the machine running the index server, such as `/Users/your-name/Pictures`.
+Confirming registers that folder through the same API used by the desktop app.
+Inside the desktop shell, the button opens the native folder chooser instead.
+The path prompt is only available in Vite dev mode.
+
 Without `--port`, the index server chooses a free port automatically for the
 desktop shell. To use that mode with Vite, set `DTS_DEV_PORT` to the actual
 port printed in `DTS_READY`; Vite defaults to 8000 when it is unset. Restart

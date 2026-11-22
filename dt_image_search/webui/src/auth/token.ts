@@ -23,6 +23,11 @@ export function getToken(): string | null {
     return cached
   }
 
+  if (import.meta.env.DEV && import.meta.env.VITE_DTS_TOKEN) {
+    cached = import.meta.env.VITE_DTS_TOKEN
+    return cached
+  }
+
   cached = sessionStorage.getItem(STORAGE_KEY)
   return cached
 }
