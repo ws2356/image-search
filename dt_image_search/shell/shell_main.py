@@ -14,9 +14,22 @@ from pc_common.telemetry.desktop_telemetry import init_desktop_telemetry
 from pc_common.telemetry.telemetry_client import log
 
 _LOADING_HTML = (
-    "<html><body style='display:flex;align-items:center;justify-content:center;"
-    "height:100vh;font-family:sans-serif;color:#606266;'>"
-    "AuSearch 正在启动…</body></html>"
+    "<html><head><style>"
+    "html,body{width:100%;height:100%;margin:0}"
+    "body{display:flex;align-items:center;justify-content:center}"
+    ".el-loading-spinner{width:42px;height:42px}"
+    ".circular{width:100%;height:100%;animation:loading-rotate 2s linear infinite}"
+    ".path{animation:loading-dash 1.5s ease-in-out infinite;stroke:#409eff;"
+    "stroke-width:2;stroke-linecap:round;fill:none}"
+    "@keyframes loading-rotate{100%{transform:rotate(360deg)}}"
+    "@keyframes loading-dash{0%{stroke-dasharray:1,200;stroke-dashoffset:0}"
+    "50%{stroke-dasharray:90,150;stroke-dashoffset:-40}"
+    "100%{stroke-dasharray:90,150;stroke-dashoffset:-120}}"
+    "</style></head><body>"
+    "<div class='el-loading-spinner' aria-hidden='true'>"
+    "<svg class='circular' viewBox='0 0 50 50'>"
+    "<circle class='path' cx='25' cy='25' r='20'/>"
+    "</svg></div></body></html>"
 )
 
 _READY_TIMEOUT_SECONDS = 60

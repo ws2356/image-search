@@ -118,6 +118,11 @@ const crumbs = computed(() => {
       return { label: segment, path: acc }
     })
 })
+const rootLabel = computed(() => {
+  if (!selectedFolder.value) return ''
+  const normalizedPath = selectedFolder.value.path.replaceAll('\\', '/').replace(/\/+$/, '')
+  return normalizedPath.split('/').at(-1) || normalizedPath
+})
 </script>
 
 <template>
@@ -143,7 +148,7 @@ const crumbs = computed(() => {
       <template v-else>
         <el-breadcrumb v-if="crumbs.length" class="crumbs">
           <el-breadcrumb-item>
-            <el-link underline="never" @click="toRoot">根目录</el-link>
+            <el-link underline="never" @click="toRoot">{{ rootLabel }}</el-link>
           </el-breadcrumb-item>
           <el-breadcrumb-item v-for="crumb in crumbs" :key="crumb.path">
             <el-link underline="never" @click="descend(crumb.path)">{{ crumb.label }}</el-link>
