@@ -16,6 +16,8 @@
   --dts-color-border: #dcdfe6;
   --dts-color-bg-page: #f2f3f5;
   --dts-color-bg-surface: #ffffff;
+  --dts-color-bg-navigation: #e7ebf0;
+  --dts-color-bg-navigation-hover: #dce3eb;
 
   /* Spacing */
   --dts-space-xs: 4px;
@@ -39,6 +41,8 @@
   --dts-radius-m: 8px;
   --dts-radius-l: 12px;
   --dts-shadow-1: 0 2px 4px rgba(0, 0, 0, 0.12);
+  --dts-shadow-navigation: 0 1px 3px rgba(24, 39, 60, 0.1);
+  --dts-transition-fast: 160ms ease;
 
   /* Layout */
   --dts-border-width: 1px;
@@ -46,6 +50,8 @@
   --dts-layout-search-width: 640px;
   --dts-layout-settings-width: 860px;
   --dts-layout-thumbnail-min: 150px;
+  --dts-layout-header-height: 64px;
+  --dts-layout-navigation-item-height: 36px;
 
   /* ---- Element Plus theme mapping ---- */
   --el-color-primary: var(--dts-color-primary);

@@ -43,7 +43,13 @@ describe('App smoke', () => {
 
     const items = wrapper.findAll('.el-menu-item')
     expect(items.map((li) => li.text())).toEqual(['浏览', '搜索', '设置'])
+    expect(items[0].classes()).toContain('is-active')
     await items[1].trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/search'))
+    expect(items[1].classes()).toContain('is-active')
+    await router.push('/settings')
+    expect(items[2].classes()).toContain('is-active')
+    await router.push('/viewer/1')
+    expect(items[0].classes()).toContain('is-active')
   })
 })
