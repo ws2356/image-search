@@ -58,7 +58,7 @@ class ServerProcess:
             if sys.platform == "win32":
                 sibling += ".exe"
             static_dir = os.path.join(sys._MEIPASS, "webui", "dist")
-            return [sibling, "--auth-token", self.token, "--static-dir", static_dir]
+            return [sibling, "--auth-token", self.token, "--static-dir", static_dir, *self._extra_args]
         return [self._python_exe, "-m", "dt_image_search.index_server", "--auth-token", self.token, *self._extra_args]
 
     def _spawn(self) -> None:

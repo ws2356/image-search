@@ -32,6 +32,11 @@ describe('token', () => {
     resetToken()
     sessionStorage.clear()
     navigate('/')
+    vi.stubEnv('VITE_DTS_TOKEN', '')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it('extracts auth from the URL once and strips it', () => {
@@ -47,6 +52,38 @@ describe('token', () => {
   })
 
   it('returns null without any auth', () => {
+    expect(getToken()).toBeNull()
+  })
+
+  it('uses the dev environment token when no shell token is available', () => {
+    vi.stubEnv('VITE_DTS_TOKEN', 'local-dev')
+    expect(getToken()).toBe('local-dev')
+  })
+
+  it('retains the shell token across reloads despite a different dev environment token', () => {
+    vi.stubEnv('VITE_DTS_TOKEN', 'local-dev')
+    navigate('/?auth=shell-token')
+    expect(getToken()).toBe('shell-token')
+    expect(window.location.search).toBe('')
+
+    resetToken()
+
+    expect(getToken()).toBe('shell-token')
+  })
+
+  it('replaces the previous session token when the shell relaunches', () => {
+    sessionStorage.setItem('dts-auth', 'previous-token')
+    navigate('/?auth=new-token')
+    expect(getToken()).toBe('new-token')
+
+    resetToken()
+
+    expect(getToken()).toBe('new-token')
+  })
+
+  it('ignores the dev environment token in production', () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DTS_TOKEN', 'local-dev')
     expect(getToken()).toBeNull()
   })
 })

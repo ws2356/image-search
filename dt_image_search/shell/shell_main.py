@@ -9,6 +9,7 @@ import threading
 from dt_image_search.shell.pywebview_api import ShellApi
 from dt_image_search.shell.server_process import ServerProcess
 from dt_image_search.shell.single_instance import acquire_instance_lock, release_instance_lock
+from pc_common.build_flavor import BUILD_TYPE_DEV, get_build_type
 from pc_common.telemetry.desktop_telemetry import init_desktop_telemetry
 from pc_common.telemetry.telemetry_client import log
 
@@ -21,7 +22,13 @@ _LOADING_HTML = (
 _READY_TIMEOUT_SECONDS = 60
 
 
-def run_url_swap(port_queue, window, token: str, timeout: float = _READY_TIMEOUT_SECONDS) -> None:
+def run_url_swap(
+    port_queue,
+    window,
+    token: str,
+    timeout: float = _READY_TIMEOUT_SECONDS,
+    frontend_url: str | None = None,
+) -> None:
     """Swap the loading page for the app URL; re-applied after every server
     restart announcement. None ends the loop when the shell shuts down."""
     waiting_for_startup = True
@@ -36,7 +43,8 @@ def run_url_swap(port_queue, window, token: str, timeout: float = _READY_TIMEOUT
         if port is None:
             return
         try:
-            window.load_url(f"http://127.0.0.1:{port}/?auth={token}")
+            app_url = frontend_url or f"http://127.0.0.1:{port}"
+            window.load_url(f"{app_url}/?auth={token}")
         except Exception:
             return  # window destroyed (quit) — stop swapping
         waiting_for_startup = False
@@ -52,6 +60,10 @@ def main() -> None:
     init_desktop_telemetry(service_name="imagesearch_shell")
 
     server_args = []
+    frontend_url = None
+    if get_build_type() == BUILD_TYPE_DEV:
+        frontend_url = "http://localhost:5173"
+        server_args += ["--port", "8000"]
     if args.static_dir:
         server_args += ["--static-dir", args.static_dir]
 
@@ -96,7 +108,7 @@ def main() -> None:
             _start_tray(show_window=window.show, quit_app=window.destroy)
 
         webview.start(
-            lambda: run_url_swap(ready_ports, window, server.token),
+            lambda: run_url_swap(ready_ports, window, server.token, frontend_url=frontend_url),
             **start_options,
         )
     finally:

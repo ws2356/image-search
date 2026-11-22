@@ -5,8 +5,6 @@ import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 
-// Dev server proxies the index server's business endpoints; the token comes
-// from VITE_DTS_TOKEN so the API client can authenticate in dev mode.
 const indexServerPort = process.env.DTS_DEV_PORT ?? '8000'
 const target = `http://127.0.0.1:${indexServerPort}`
 
@@ -22,6 +20,8 @@ export default defineConfig({
     },
   },
   server: {
+    port: 5173,
+    strictPort: true,
     proxy: {
       '/folders': target,
       '/search': target,

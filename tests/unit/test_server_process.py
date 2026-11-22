@@ -102,6 +102,13 @@ class TestChildCommand(unittest.TestCase):
         cmd = server.child_command()
         self.assertEqual(cmd, ["/venv/python", "-m", "dt_image_search.index_server", "--auth-token", server.token])
 
+    def test_source_mode_passes_explicit_backend_port(self):
+        server = ServerProcess(python_exe="/venv/python", extra_args=["--port", "8000"])
+        self.assertEqual(server.child_command(), [
+            "/venv/python", "-m", "dt_image_search.index_server",
+            "--auth-token", server.token, "--port", "8000",
+        ])
+
     def test_frozen_mode_uses_sibling_executable_and_bundle_static_dir(self):
         fake_meipass = "/fake/bundle/_internal"
         with patch('dt_image_search.shell.server_process.sys') as fake_sys:
@@ -112,6 +119,19 @@ class TestChildCommand(unittest.TestCase):
             server = ServerProcess()
             cmd = server.child_command()
         self.assertEqual(cmd, ["/fake/bundle/AuSearchIndexServer", "--auth-token", server.token, "--static-dir", f"{fake_meipass}/webui/dist"])
+
+    def test_frozen_mode_passes_explicit_backend_port(self):
+        with patch('dt_image_search.shell.server_process.sys') as fake_sys:
+            fake_sys.frozen = True
+            fake_sys.executable = "/fake/bundle/AuSearch-dev"
+            fake_sys.platform = "darwin"
+            fake_sys._MEIPASS = "/fake/bundle/_internal"
+            server = ServerProcess(extra_args=["--port", "8000"])
+            cmd = server.child_command()
+        self.assertEqual(cmd, [
+            "/fake/bundle/AuSearchIndexServer", "--auth-token", server.token,
+            "--static-dir", "/fake/bundle/_internal/webui/dist", "--port", "8000",
+        ])
 
 
 if __name__ == "__main__":

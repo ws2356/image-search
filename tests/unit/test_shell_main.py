@@ -12,6 +12,40 @@ from dt_image_search.shell.shell_main import run_url_swap
 
 
 class TestShellEntrypoint(unittest.TestCase):
+    def test_build_type_selects_frontend_and_backend_port_with_native_bridge(self):
+        from dt_image_search.shell.pywebview_api import ShellApi
+        from dt_image_search.shell.shell_main import main
+
+        for build_type, extra_args, expected_url in [
+            ("dev", ["--port", "8000"], "http://localhost:5173/?auth=tok"),
+            ("prod", [], "http://127.0.0.1:43210/?auth=tok"),
+        ]:
+            with self.subTest(build_type=build_type):
+                webview = MagicMock()
+                window = webview.create_window.return_value
+                webview.start.side_effect = lambda callback, **options: callback()
+                with (
+                    patch.dict(sys.modules, {"webview": webview}),
+                    patch.object(sys, "argv", ["shell"]),
+                    patch.object(sys, "platform", "linux"),
+                    patch("dt_image_search.shell.shell_main.get_build_type", return_value=build_type),
+                    patch("dt_image_search.shell.shell_main.init_desktop_telemetry"),
+                    patch("dt_image_search.shell.shell_main.acquire_instance_lock", return_value=42),
+                    patch("dt_image_search.shell.shell_main.release_instance_lock"),
+                    patch("dt_image_search.shell.shell_main._lock_path", return_value=Path("/unused")),
+                    patch("dt_image_search.shell.shell_main._start_tray"),
+                    patch("dt_image_search.shell.shell_main.ServerProcess") as server,
+                ):
+                    server.return_value.token = "tok"
+                    server.return_value.start.side_effect = lambda: server.call_args.kwargs["on_ready"](43210)
+                    window.load_url.side_effect = lambda url: server.call_args.kwargs["on_exit"]()
+                    main()
+
+                self.assertEqual(server.call_args.kwargs["extra_args"], extra_args)
+                window.load_url.assert_called_once_with(expected_url)
+                self.assertIsInstance(webview.create_window.call_args.kwargs["js_api"], ShellApi)
+                server.return_value.stop.assert_called_once()
+
     def test_default_launcher_module_supports_help_without_starting_a_server(self):
         result = subprocess.run(
             [sys.executable, "-m", "dt_image_search.shell", "--help"],
@@ -89,6 +123,20 @@ class TestRunUrlSwap(unittest.TestCase):
             "http://127.0.0.1:5174/?auth=tok",
         ])
         self.assertEqual(window.htmls, [])
+
+    def test_dev_frontend_keeps_its_url_after_backend_restart(self):
+        ports = queue.Queue()
+        ports.put(8000)
+        ports.put(8000)
+        ports.put(None)
+        window = FakeWindow()
+
+        run_url_swap(ports, window, "tok", frontend_url="http://localhost:5173")
+
+        self.assertEqual(window.urls, [
+            "http://localhost:5173/?auth=tok",
+            "http://localhost:5173/?auth=tok",
+        ])
 
     def test_healthy_app_survives_startup_timeout_and_later_restart(self):
         ports = queue.Queue()

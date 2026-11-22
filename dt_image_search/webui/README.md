@@ -20,7 +20,38 @@ load pnpm 12's native executable as JavaScript. The first run needs network acce
 to populate npm's cache.
 
 `build` checks TypeScript (including Vue templates) before producing `dist/`.
-For frontend development, start an index server on port 8000:
+For frontend development with the native bridge, build the dev desktop app once:
+
+```bash
+dt_image_search/scripts/macos_release_flow.sh --skip-release --product main --build-type dev
+```
+
+Start Vite from a terminal:
+
+```bash
+cd dt_image_search/webui
+npm exec --yes --package=pnpm@12.9.1 -- pnpm dev
+```
+
+Then launch `pyinstaller-dist-dev/AuSearch-dev.app`. The dev app opens
+`http://localhost:5173` inside the native shell, retaining the folder chooser and
+other bridge APIs while Vite hot reloads frontend changes. It starts its own index
+server on port 8000 and supplies a random authentication token in the page URL.
+The token survives page reloads, so `VITE_DTS_TOKEN` is unnecessary for this workflow.
+Stop any separately launched index server on port 8000 first, and leave
+`DTS_DEV_PORT` unset or set to 8000. Vite requires port 5173 and fails if it is
+occupied instead of silently selecting another port. Start Vite before opening
+the dev app. Production builds continue serving the bundled UI on an automatically
+selected backend port.
+
+The same workflow works without packaging by starting the source shell from the
+repository root while Vite is running:
+
+```bash
+DTIS_BUILD_TYPE=dev uv run --frozen python -m dt_image_search.shell
+```
+
+For browser-only frontend development, start a separate index server on port 8000:
 
 ```bash
 uv run --frozen python -m dt_image_search.index_server --auth-token local-dev --port 8000
@@ -33,11 +64,9 @@ and token:
 cd dt_image_search/webui && DTS_DEV_PORT=8000 VITE_DTS_TOKEN=local-dev npm exec pnpm dev
 ```
 
-In browser dev mode, **添加文件夹** opens a prompt for an absolute folder path
-on the machine running the index server, such as `/Users/your-name/Pictures`.
-Confirming registers that folder through the same API used by the desktop app.
-Inside the desktop shell, the button opens the native folder chooser instead.
-The path prompt is only available in Vite dev mode.
+Open `http://localhost:5173/?auth=local-dev` to replace any previously stored
+token. Browser-only mode has no native bridge, so **添加文件夹** requires the
+desktop shell.
 
 Without `--port`, the index server chooses a free port automatically for the
 desktop shell. To use that mode with Vite, set `DTS_DEV_PORT` to the actual
