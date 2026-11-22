@@ -1,6 +1,6 @@
 # The JS API the web UI reaches through window.pywebview.api.
-# Narrow surface on purpose: only the two system capabilities the UI needs
-# (native folder picking, reveal in file manager). Trust boundary for file
+# Narrow surface on purpose: native folder picking, opening directories, and
+# revealing files in the file manager. Trust boundary for file
 # access lives in the index server; the shell just relays OS dialogs.
 import os
 import subprocess
@@ -32,3 +32,12 @@ class ShellApi:
             subprocess.run(["explorer", f"/select,{file_path}"], check=False)
         else:
             subprocess.run(["xdg-open", os.path.dirname(file_path) or file_path], check=False)
+
+    def open_folder(self, folder_path: str) -> None:
+        """Open the directory itself in the system file manager."""
+        if sys.platform == "darwin":
+            subprocess.run(["open", folder_path], check=False)
+        elif sys.platform == "win32":
+            subprocess.run(["explorer", folder_path], check=False)
+        else:
+            subprocess.run(["xdg-open", folder_path], check=False)

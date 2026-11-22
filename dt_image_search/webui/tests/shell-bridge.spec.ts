@@ -10,6 +10,7 @@ describe('shell bridge', () => {
     const api: ShellApi = {
       pick_folder: vi.fn().mockResolvedValue('/photos'),
       reveal: vi.fn().mockResolvedValue(undefined),
+      open_folder: vi.fn().mockResolvedValue(undefined),
     }
     window.pywebview = { api }
 

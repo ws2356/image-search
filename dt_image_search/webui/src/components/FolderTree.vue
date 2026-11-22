@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // Lazy directory tree; status and removal belong only to registered roots.
 import { ref } from 'vue'
-import type { LoadFunction } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { LoadFunction, TreeNodeData } from 'element-plus'
 import { useFoldersStore } from '../stores/folders'
 import { useFolderTree, type DirectoryNode } from '../composables/useFolderTree'
 import type { FolderDto } from '../api/types'
+import { hasShellApi, shellApi } from '../shell/bridge'
+import MiddleEllipsis from './MiddleEllipsis.vue'
 
 const props = defineProps<{ selectedFolderId?: string; selectedPath?: string }>()
 const store = useFoldersStore()
@@ -56,8 +59,43 @@ function badge(status: number) {
 }
 
 async function onDelete(folder: FolderDto) {
-  await store.remove(folder.id)
-  emit('changed')
+  try {
+    await ElMessageBox.confirm(`移除“${folder.path}”及其索引？原始文件会保留。`, '移除文件夹', {
+      confirmButtonText: '移除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await store.remove(folder.id)
+    emit('changed')
+  } catch {
+    ElMessage.error('移除文件夹失败，请重试')
+  }
+}
+
+async function onCommand(command: string, folder: FolderDto) {
+  if (command === 'remove') {
+    await onDelete(folder)
+  } else if (command === 'open') {
+    try {
+      await shellApi()?.open_folder(folder.path)
+    } catch {
+      ElMessage.error('无法打开文件夹，请确认目录仍存在')
+    }
+  }
+}
+
+function updatedTime(value?: string | null): string {
+  if (!value) return '暂无更新记录'
+  const date = new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value.replace(' ', 'T')}Z`)
+  if (Number.isNaN(date.getTime())) return '暂无更新记录'
+  return `上次更新 ${date.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  })}`
 }
 </script>
 
@@ -68,7 +106,7 @@ async function onDelete(folder: FolderDto) {
     class="folder-tree"
     :data="roots"
     node-key="key"
-    :props="{ label: 'label' }"
+    :props="{ label: 'label', class: (data: TreeNodeData) => data.isRoot ? 'root-directory' : '' }"
     lazy
     :load="loadNode"
     :default-expanded-keys="expandedKeys"
@@ -81,14 +119,30 @@ async function onDelete(folder: FolderDto) {
     @node-collapse="collapse"
   >
     <template #default="{ data }">
-      <span class="folder-node">
-        <el-tag v-if="data.isRoot" size="small" :type="badge(data.root.status).type">{{ badge(data.root.status).label }}</el-tag>
+      <el-dropdown
+        v-if="data.isRoot"
+        class="folder-dropdown"
+        trigger="contextmenu"
+        @command="(command: string) => onCommand(command, data.root)"
+      >
+        <span class="folder-node root-folder-node">
+          <MiddleEllipsis class="folder-path root-folder-name" :text="data.label" :title="data.path" />
+          <span class="folder-meta">
+            <el-tag size="small" :type="badge(data.root.status).type">{{ badge(data.root.status).label }}</el-tag>
+            <span class="folder-updated" :title="updatedTime(data.root.updated_at)">{{ updatedTime(data.root.updated_at) }}</span>
+          </span>
+        </span>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="open" :disabled="!hasShellApi() || !shellApi()?.open_folder">
+              在文件管理器中打开
+            </el-dropdown-item>
+            <el-dropdown-item command="remove" divided class="remove-folder-action">移除文件夹</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <span v-else class="folder-node">
         <span class="folder-path" :title="data.path">{{ data.label }}</span>
-        <el-popconfirm v-if="data.isRoot" title="移除该文件夹并删除其索引?" confirm-button-text="移除" cancel-button-text="取消" @confirm="onDelete(data.root)">
-          <template #reference>
-            <el-button class="delete-btn" link type="danger" size="small" @click.stop>移除</el-button>
-          </template>
-        </el-popconfirm>
       </span>
     </template>
   </el-tree>
@@ -99,6 +153,17 @@ async function onDelete(folder: FolderDto) {
   background: transparent;
 }
 
+.folder-tree :deep(.root-directory > .el-tree-node__content) {
+  height: auto;
+  padding-block: var(--dts-space-s);
+}
+
+.folder-dropdown {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
 .folder-node {
   display: flex;
   align-items: center;
@@ -106,6 +171,7 @@ async function onDelete(folder: FolderDto) {
   width: 100%;
   min-width: 0;
   padding-inline-end: var(--dts-space-s);
+  box-sizing: border-box;
 }
 
 .folder-path {
@@ -116,12 +182,40 @@ async function onDelete(folder: FolderDto) {
   font-size: var(--dts-font-size-s);
 }
 
-.delete-btn {
-  visibility: hidden;
+.root-folder-node {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dts-space-xs);
 }
 
-.folder-node:hover .delete-btn,
-.folder-node:focus-within .delete-btn {
-  visibility: visible;
+.root-folder-name {
+  flex: initial;
+  color: var(--dts-color-text-primary);
+  font-size: var(--dts-font-size-m);
+  line-height: 1.5;
+}
+
+.folder-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--dts-space-s);
+  min-width: 0;
+  color: var(--dts-color-text-muted);
+  font-size: var(--dts-font-size-xs);
+}
+
+.folder-meta :deep(.el-tag) {
+  flex-shrink: 0;
+  font-size: inherit;
+}
+
+.folder-updated {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove-folder-action {
+  color: var(--dts-color-danger);
 }
 </style>

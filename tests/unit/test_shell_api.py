@@ -57,6 +57,19 @@ class TestReveal(unittest.TestCase):
             api.reveal("/photos/a.jpg")
         mock_run.assert_called_once_with(["xdg-open", "/photos"], check=False)
 
+    def test_open_folder_opens_the_directory_itself_on_each_platform(self):
+        api = ShellApi(window_provider=lambda: None)
+        for platform, command in [
+            ("darwin", ["open", "/photos/trip/"]),
+            ("win32", ["explorer", "/photos/trip/"]),
+            ("linux", ["xdg-open", "/photos/trip/"]),
+        ]:
+            with self.subTest(platform=platform), \
+                 patch('dt_image_search.shell.pywebview_api.sys.platform', platform), \
+                 patch('dt_image_search.shell.pywebview_api.subprocess.run') as mock_run:
+                api.open_folder("/photos/trip/")
+            mock_run.assert_called_once_with(command, check=False)
+
 
 class TestSingleInstanceLock(unittest.TestCase):
     def test_second_acquire_fails_until_release(self):

@@ -108,7 +108,10 @@ class TestFolderRoutes(unittest.TestCase):
         db = _SqliteFixture()
         with db:
             conn = db.connect()
-            conn.execute("INSERT INTO folders (path, status, added_at) VALUES ('/p/', 1, '2026-01-01T00:00:00')")
+            conn.execute(
+                "INSERT INTO folders (path, status, added_at, updated_at) "
+                "VALUES ('/p/', 1, '2026-01-01T00:00:00', '2026-11-22 01:00:00')"
+            )
             conn.commit()
             conn.close()
             for client in db.client():
@@ -118,6 +121,7 @@ class TestFolderRoutes(unittest.TestCase):
                 self.assertEqual(folder["path"], "/p/")
                 self.assertEqual(folder["status"], 1)
                 self.assertEqual(folder["added_at"], "2026-01-01T00:00:00")
+                self.assertEqual(folder["updated_at"], "2026-11-22 01:00:00")
 
     def test_add_folder_new_is_201_and_watches(self):
         db = _SqliteFixture()

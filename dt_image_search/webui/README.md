@@ -80,6 +80,17 @@ responses from closed connections and tells mounted browse views to refresh.
 Page-specific selection and loading state remain in their views.
 
 The browse sidebar is a lazy directory tree with one root per registered folder.
+Registered roots show the directory name on the first line, truncated in the
+middle when necessary; hovering shows the full path. The second line shows the
+indexing status and the last indexing-status update time in local time.
+Existing folders without a recorded update show “暂无更新记录” until their next
+indexing-status update. The timestamp is persisted in SQLite and returned in
+the folder API's `updated_at` field.
+Right-click a root to open it in the system file manager or remove it from the
+index. Removal requires confirmation and preserves the original files.
+Opening directories uses the native `open_folder` bridge, so an existing dev
+app must be rebuilt once to expose that method; subsequent UI edits hot reload.
+
 `composables/useFolderTree.ts` keeps expansion and selection local to the page;
 directory keys combine the registered root id and full directory path.
 `GET /browse` enumerates immediate filesystem directories inside that root and

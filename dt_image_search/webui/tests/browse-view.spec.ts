@@ -28,6 +28,7 @@ vi.mock('../src/stores/folders', () => {
 vi.mock('../src/shell/bridge', () => ({
   hasShellApi: vi.fn(() => true),
   pickFolder: vi.fn(),
+  shellApi: vi.fn(() => null),
 }))
 
 import { api } from '../src/api/client'

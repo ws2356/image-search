@@ -9,14 +9,28 @@ import { useFoldersStore } from '../src/stores/folders'
 import type { FolderDto } from '../src/api/types'
 
 vi.mock('../src/api/client', () => ({
-  api: { browse: vi.fn() },
+  api: { browse: vi.fn(), deleteFolder: vi.fn(), listFolders: vi.fn() },
+}))
+
+vi.mock('../src/shell/bridge', () => ({
+  hasShellApi: vi.fn(),
+  shellApi: vi.fn(),
 }))
 
 import { api } from '../src/api/client'
+import { hasShellApi, shellApi, type ShellApi } from '../src/shell/bridge'
 
-const PHOTOS: FolderDto = { id: '1', path: '/photos/', status: 2, added_at: 'x' }
+const PHOTOS: FolderDto = {
+  id: '1', path: '/photos/', status: 2, added_at: 'x', updated_at: '2026-11-22 01:00:00',
+}
 const WORK: FolderDto = { id: '2', path: '/work/', status: 1, added_at: 'x' }
 let wrapper: VueWrapper
+let activeMenu: HTMLElement | null = null
+const nativeApi: ShellApi = {
+  pick_folder: vi.fn(),
+  reveal: vi.fn(),
+  open_folder: vi.fn().mockResolvedValue(undefined),
+}
 
 function row(path: string) {
   const result = wrapper.findAll('.el-tree-node__content')
@@ -29,12 +43,31 @@ function renderTree() {
   const pinia = createPinia()
   setActivePinia(pinia)
   useFoldersStore().folders = [PHOTOS, WORK]
-  wrapper = mount(FolderTree, { global: { plugins: [pinia] } })
+  wrapper = mount(FolderTree, { attachTo: document.body, global: { plugins: [pinia] } })
+}
+
+async function contextMenu(path: string) {
+  const trigger = row(path).find('.root-folder-node')
+  await trigger.trigger('contextmenu')
+  await flushPromises()
+  activeMenu = document.querySelector(`[role="menu"][aria-labelledby="${trigger.attributes('id')}"]`)
+  expect(activeMenu).not.toBeNull()
+}
+
+function menuAction(label: string): HTMLElement {
+  const action = [...activeMenu!.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find((item) => item.textContent?.trim() === label)
+  if (!action) throw new Error(`Missing menu action: ${label}`)
+  return action
 }
 
 describe('FolderTree directories', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(hasShellApi).mockReturnValue(true)
+    vi.mocked(shellApi).mockReturnValue(nativeApi)
+    vi.mocked(api.deleteFolder).mockResolvedValue(undefined)
+    vi.mocked(api.listFolders).mockResolvedValue({ folders: [WORK] })
     vi.mocked(api.browse).mockImplementation(async (id, path) => ({
       folder: id === PHOTOS.id ? PHOTOS : WORK,
       subfolders: path === '/photos/'
@@ -44,12 +77,71 @@ describe('FolderTree directories', () => {
     }))
   })
 
-  afterEach(() => wrapper?.unmount())
+  afterEach(() => {
+    wrapper?.unmount()
+    document.body.innerHTML = ''
+  })
 
   it('shows independent registered roots without recursively scanning them', () => {
     renderTree()
-    expect(wrapper.findAll('.folder-path').map((label) => label.text())).toEqual(['/photos/', '/work/'])
+    expect(wrapper.findAll('.folder-path').map((label) => label.text())).toEqual(['photos', 'work'])
     expect(api.browse).not.toHaveBeenCalled()
+  })
+
+  it('shows status and the actual update time below the name without inline actions', () => {
+    renderTree()
+    expect(row('/photos/').find('.root-folder-name').text()).toBe('photos')
+    expect(row('/photos/').find('.folder-meta').text()).toContain('已索引')
+    expect(row('/photos/').find('.folder-updated').text()).toContain('2026/11/22')
+    expect(row('/work/').find('.folder-updated').text()).toBe('暂无更新记录')
+    expect(wrapper.text()).not.toContain('移除')
+  })
+
+  it('opens the right-clicked folder without selecting or expanding it', async () => {
+    renderTree()
+    await contextMenu('/work/')
+    menuAction('在文件管理器中打开').click()
+    await flushPromises()
+    expect(nativeApi.open_folder).toHaveBeenCalledWith('/work/')
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(api.browse).not.toHaveBeenCalled()
+  })
+
+  it('disables opening in the file manager without a native bridge', async () => {
+    vi.mocked(hasShellApi).mockReturnValue(false)
+    vi.mocked(shellApi).mockReturnValue(null)
+    renderTree()
+    await contextMenu('/photos/')
+    expect(menuAction('在文件管理器中打开').getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('removes only the right-clicked registered folder after confirmation', async () => {
+    renderTree()
+    await contextMenu('/photos/')
+    menuAction('移除文件夹').click()
+    await flushPromises()
+    expect(api.deleteFolder).not.toHaveBeenCalled()
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('.el-message-box button')]
+      .find((button) => button.textContent?.trim() === '移除')
+    expect(confirm).toBeDefined()
+    confirm!.click()
+    await flushPromises()
+    expect(api.deleteFolder).toHaveBeenCalledExactlyOnceWith('1')
+    expect(wrapper.emitted('changed')).toEqual([[]])
+  })
+
+  it('keeps the folder when removal is cancelled', async () => {
+    renderTree()
+    await contextMenu('/photos/')
+    menuAction('移除文件夹').click()
+    await flushPromises()
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('.el-message-box button')]
+      .find((button) => button.textContent?.trim() === '取消')
+    expect(cancel).toBeDefined()
+    cancel!.click()
+    await flushPromises()
+    expect(api.deleteFolder).not.toHaveBeenCalled()
+    expect(wrapper.emitted('changed')).toBeUndefined()
   })
 
   it('expands successive directory levels with root ownership and distinct path keys', async () => {
@@ -66,7 +158,7 @@ describe('FolderTree directories', () => {
     expect(row('/photos/2026/trip/').exists()).toBe(true)
     expect(wrapper.emitted('select')?.at(-1)).toEqual([PHOTOS, '/photos/2026/'])
     expect(row('/work/').exists()).toBe(true)
-    expect(wrapper.findAll('.delete-btn')).toHaveLength(2)
+    expect(wrapper.findAll('.delete-btn')).toHaveLength(0)
     expect(wrapper.findAll('.el-tag')).toHaveLength(2)
   })
 
@@ -121,6 +213,6 @@ describe('FolderTree directories', () => {
     renderTree()
     useFoldersStore().folders = [WORK, { ...PHOTOS, id: '3', path: '/archive/' }]
     await flushPromises()
-    expect(wrapper.findAll('.folder-path').map((label) => label.text())).toEqual(['/work/', '/archive/'])
+    expect(wrapper.findAll('.folder-path').map((label) => label.text())).toEqual(['work', 'archive'])
   })
 })

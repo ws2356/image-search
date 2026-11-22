@@ -5,6 +5,7 @@ export interface FolderDto {
   path: string
   status: number
   added_at: string
+  updated_at?: string | null
 }
 
 export interface FileDto {

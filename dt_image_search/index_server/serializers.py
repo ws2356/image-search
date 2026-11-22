@@ -10,6 +10,7 @@ def folder_to_dict(folder: Folder) -> dict:
         "path": folder.path,
         "status": folder.status,
         "added_at": folder.added_at,
+        "updated_at": folder.updated_at,
     }
 
 

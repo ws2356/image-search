@@ -31,7 +31,7 @@ function directoryNode(root: FolderDto, path: string, isRoot = false): Directory
     key: nodeKey(root.id, path),
     root,
     path: directoryPath(path),
-    label: isRoot ? root.path : path.replace(/\/$/, '').split('/').at(-1) ?? path,
+    label: path.replaceAll('\\', '/').replace(/\/+$/, '').split('/').at(-1) || path,
     isRoot,
   }
 }

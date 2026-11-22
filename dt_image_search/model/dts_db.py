@@ -50,6 +50,11 @@ def create_db_conn() -> sqlite3.Connection:
             conn.executescript(schema_sql)
     if conn is None:
         conn = sqlite3.connect(db_path, timeout=30, factory=_ManagedSQLiteConnection)
+    with db_init_lock:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(folders)")}
+        if "updated_at" not in columns:
+            conn.execute("ALTER TABLE folders ADD COLUMN updated_at TIMESTAMP")
+            conn.commit()
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     from dt_image_search.mobile.mobile_pairing_store import ensure_mobile_pairing_schema
@@ -59,10 +64,10 @@ def create_db_conn() -> sqlite3.Connection:
     return conn
 
 def get_folder_by_id(conn, folder_id: int) -> Folder:
-    cursor = conn.execute("SELECT id, path, status, added_at FROM folders WHERE id = ?", (folder_id,))
+    cursor = conn.execute("SELECT id, path, status, added_at, updated_at FROM folders WHERE id = ?", (folder_id,))
     row = cursor.fetchone()
     if row:
-        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3])
+        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4])
     return None
 
 def insert_folder(conn, folder_path: str) -> Folder:
@@ -70,51 +75,51 @@ def insert_folder(conn, folder_path: str) -> Folder:
     folder_path = folder_path.replace('\\', '/')
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT OR IGNORE INTO folders (path) VALUES (?)",
+        "INSERT OR IGNORE INTO folders (path, updated_at) VALUES (?, CURRENT_TIMESTAMP)",
         (folder_path,)
     )
     conn.commit()
     # If no row was inserted, return None
     if cursor.rowcount == 0:
         return None
-    cursor.execute("SELECT id, path, status, added_at FROM folders WHERE path = ?", (folder_path,))
+    cursor.execute("SELECT id, path, status, added_at, updated_at FROM folders WHERE path = ?", (folder_path,))
     row = cursor.fetchone()
-    return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3]) if row else None
+    return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4]) if row else None
 
 def has_any_folder(conn) -> bool:
     cursor = conn.execute("SELECT 1 FROM folders LIMIT 1")
     return cursor.fetchone() is not None
 
 def get_all_folders(conn):
-    cursor = conn.execute("SELECT id, path, status, added_at FROM folders")
-    return [Folder(id = row[0], path = row[1], status = row[2], added_at= row[3]) for row in cursor.fetchall()]  # Ensure the query is executed
+    cursor = conn.execute("SELECT id, path, status, added_at, updated_at FROM folders")
+    return [Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4]) for row in cursor.fetchall()]
 
 def get_subfolders(conn, folder_path: str) -> list[Folder]:
     folder_path = folder_path.replace('\\', '/')
     if folder_path == "/":
         cursor = conn.execute(
-            "SELECT id, path, status, added_at FROM folders WHERE path = '/' OR path LIKE '/%'"
+            "SELECT id, path, status, added_at, updated_at FROM folders WHERE path = '/' OR path LIKE '/%'"
         )
-        return [Folder(id=row[0], path=row[1], status=row[2], added_at=row[3]) for row in cursor.fetchall()]
+        return [Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4]) for row in cursor.fetchall()]
 
     normalized_prefix = folder_path.rstrip('/')
     with_trailing_slash = normalized_prefix + '/'
     cursor = conn.execute(
         """
-        SELECT id, path, status, added_at
+        SELECT id, path, status, added_at, updated_at
         FROM folders
         WHERE path = ? OR path = ? OR path LIKE ?
         """,
         (normalized_prefix, with_trailing_slash, with_trailing_slash + '%'),
     )
-    return [Folder(id = row[0], path = row[1], status = row[2], added_at= row[3]) for row in cursor.fetchall()]  # Ensure the query is executed
+    return [Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4]) for row in cursor.fetchall()]
 
 def get_folder_by_path(conn, folder_path: str) -> Folder:
     folder_path_variants = _folder_path_variants(folder_path)
     placeholders = ", ".join("?" for _ in folder_path_variants)
     cursor = conn.execute(
         f"""
-        SELECT id, path, status, added_at
+        SELECT id, path, status, added_at, updated_at
         FROM folders
         WHERE path IN ({placeholders})
         ORDER BY LENGTH(path) ASC
@@ -124,11 +129,11 @@ def get_folder_by_path(conn, folder_path: str) -> Folder:
     )
     row = cursor.fetchone()
     if row:
-        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3])
+        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4])
     return None
 
 def update_folder_status(conn, folder_id: int, status: int):
-    conn.execute("UPDATE folders SET status = ? WHERE id = ?", (status, folder_id))
+    conn.execute("UPDATE folders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (status, folder_id))
     conn.commit()
 
 def is_folder_exists(conn, folder_path: str) -> bool:
@@ -140,10 +145,10 @@ def is_folder_exists(conn, folder_path: str) -> bool:
 def match_parent_folder(conn, path: str) -> Folder:
     # Replace '\' with '/' for consistency
     path = path.replace('\\', '/')
-    cursor = conn.execute("SELECT id, path, status, added_at FROM folders WHERE ? LIKE path || '%' ORDER BY LENGTH(path) DESC LIMIT 1", (path,))
+    cursor = conn.execute("SELECT id, path, status, added_at, updated_at FROM folders WHERE ? LIKE path || '%' ORDER BY LENGTH(path) DESC LIMIT 1", (path,))
     row = cursor.fetchone()
     if row:
-        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3])
+        return Folder(id=row[0], path=row[1], status=row[2], added_at=row[3], updated_at=row[4])
     return None
 
 def delete_folders(conn, folder_paths: list):
