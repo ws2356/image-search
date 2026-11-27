@@ -19,7 +19,7 @@ class FSHandler(FileSystemEventHandler):
         _on_fs_changed(event=event)
 
     def on_modified(self, event):
-        pass
+        _on_fs_changed(event=event)
 
     def on_moved(self, event):
         _on_fs_changed(event=event)

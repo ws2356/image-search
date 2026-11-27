@@ -30,6 +30,36 @@ def _sql_logger(statement):
 
 db_init_lock = threading.Lock()
 
+_FILE_CHANGE_TRIGGERS = """
+CREATE TRIGGER IF NOT EXISTS files_after_insert
+AFTER INSERT ON files
+BEGIN
+    UPDATE folders
+    SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+    WHERE id = NEW.folder_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS files_after_delete
+AFTER DELETE ON files
+BEGIN
+    UPDATE folders
+    SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+    WHERE id = OLD.folder_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS files_after_update
+AFTER UPDATE OF path, folder_id, clip_index, status ON files
+WHEN OLD.path IS NOT NEW.path
+    OR OLD.folder_id IS NOT NEW.folder_id
+    OR OLD.clip_index IS NOT NEW.clip_index
+    OR OLD.status IS NOT NEW.status
+BEGIN
+    UPDATE folders
+    SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+    WHERE id IN (OLD.folder_id, NEW.folder_id);
+END;
+"""
+
 
 class _ManagedSQLiteConnection(sqlite3.Connection):
     def __exit__(self, exc_type, exc_value, traceback):
@@ -55,6 +85,7 @@ def create_db_conn() -> sqlite3.Connection:
         if "updated_at" not in columns:
             conn.execute("ALTER TABLE folders ADD COLUMN updated_at TIMESTAMP")
             conn.commit()
+        conn.executescript(_FILE_CHANGE_TRIGGERS)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     from dt_image_search.mobile.mobile_pairing_store import ensure_mobile_pairing_schema
@@ -133,7 +164,14 @@ def get_folder_by_path(conn, folder_path: str) -> Folder:
     return None
 
 def update_folder_status(conn, folder_id: int, status: int):
-    conn.execute("UPDATE folders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (status, folder_id))
+    conn.execute("UPDATE folders SET status = ? WHERE id = ?", (status, folder_id))
+    conn.commit()
+
+def update_folder_updated_at(conn, folder_id: int):
+    conn.execute(
+        "UPDATE folders SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?",
+        (folder_id,),
+    )
     conn.commit()
 
 def is_folder_exists(conn, folder_path: str) -> bool:

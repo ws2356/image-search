@@ -14,6 +14,7 @@ from dt_image_search.model.dts_db import (
     match_parent_folder,
     get_folder_by_path,
     get_file_by_path,
+    update_folder_updated_at,
     match_child_files,
     is_folder_exists,
     rename_file,
@@ -166,6 +167,15 @@ def _on_deleted(ctx: BMContext, events: list[watchdog.events.FileDeletedEvent]):
     finally:
         status_messenger.show(f"File deletion completed.")
 
+def _on_modified(events: list[watchdog.events.FileModifiedEvent]):
+    with create_db_conn() as conn:
+        for event in events:
+            if event.is_directory or not is_image_file(event.src_path):
+                continue
+            file = get_file_by_path(conn, event.src_path)
+            if file:
+                update_folder_updated_at(conn, file.folder_id)
+
 @with_trace("incremental_index_worker._on_moved")
 def _on_moved(ctx: BMContext, events: list[watchdog.events.FileMovedEvent]):
     try:
@@ -230,6 +240,8 @@ def _try_schedule_next_batch(ctx: BMContext):
             _on_created(ctx, to_be_handled)
         elif event_type == 'deleted':
             _on_deleted(ctx, to_be_handled)
+        elif event_type == 'modified':
+            _on_modified(to_be_handled)
         elif event_type == 'moved':
             _on_moved(ctx, to_be_handled)
 

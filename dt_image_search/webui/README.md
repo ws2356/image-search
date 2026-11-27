@@ -82,9 +82,9 @@ Page-specific selection and loading state remain in their views.
 The browse sidebar is a lazy directory tree with one root per registered folder.
 Registered roots show the directory name on the first line, truncated in the
 middle when necessary; hovering shows the full path. The second line shows the
-indexing status and the last indexing-status update time in local time.
-Existing folders without a recorded update show “暂无更新记录” until their next
-indexing-status update. The timestamp is persisted in SQLite and returned in
+indexing status and the last image or index data change time in local time.
+Existing folders without a recorded update show “暂无更新记录” until an image
+or index entry changes. The timestamp is persisted in SQLite and returned in
 the folder API's `updated_at` field.
 Right-click a root to open it in the system file manager or remove it from the
 index. Removal requires confirmation and preserves the original files.
