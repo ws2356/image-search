@@ -96,12 +96,12 @@ describe('BrowseView subfolder navigation', () => {
     const wrapper = mountView()
     wrapper.findComponent(FolderTree).vm.$emit('select', FOLDER)
     await vi.waitFor(() => expect(wrapper.find('.subfolders .el-button').exists()).toBe(true))
-    expect(wrapper.find('.crumbs .el-link').text()).toBe('photos')
+    expect(wrapper.find('.crumbs button').text()).toBe('photos')
     await wrapper.find('.subfolders .el-button').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('.crumbs .el-link').text()).toBe('photos'))
+    await vi.waitFor(() => expect(wrapper.find('.crumbs button').text()).toBe('photos'))
     const callsBefore = (api.browse as ReturnType<typeof vi.fn>).mock.calls.length
 
-    await wrapper.find('.crumbs .el-link').trigger('click')
+    await wrapper.find('.crumbs button').trigger('click')
     await vi.waitFor(() => {
       const last = (api.browse as ReturnType<typeof vi.fn>).mock.calls.at(-1)
       expect(last).toEqual(['5', '/photos/'])

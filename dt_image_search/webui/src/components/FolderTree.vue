@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Lazy directory tree; status and removal belong only to registered roots.
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { LoadFunction, TreeNodeData } from 'element-plus'
+import type { LoadFunction, TreeInstance, TreeNodeData } from 'element-plus'
 import { useFoldersStore } from '../stores/folders'
 import { useFolderTree, type DirectoryNode } from '../composables/useFolderTree'
 import type { FolderDto } from '../api/types'
 import { hasShellApi, shellApi } from '../shell/bridge'
 import MiddleEllipsis from './MiddleEllipsis.vue'
+import { isComposing } from '../keyboard'
 
 const props = defineProps<{ selectedFolderId?: string; selectedPath?: string }>()
 const store = useFoldersStore()
@@ -17,6 +18,47 @@ const { roots, expandedKeys, currentKey, expand, collapse, children } = useFolde
 )
 const generation = ref(0)
 const loadError = ref<string | null>(null)
+const tree = ref<TreeInstance>()
+
+function onFocus(event: FocusEvent) {
+  const target = event.target as HTMLElement
+  if (target.getAttribute('role') !== 'treeitem') return
+  tree.value?.$el.querySelectorAll('[role="treeitem"]').forEach((element: HTMLElement) => {
+    element.tabIndex = element === target ? 0 : -1
+  })
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (isComposing(event)) return
+  const target = event.target as HTMLElement
+  if (target.getAttribute('role') !== 'treeitem') return
+  const node = tree.value?.getNode(target.dataset.key!)
+  if (!node) return
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    const trigger = target.querySelector<HTMLElement>('.root-folder-node')
+    if (!trigger) return
+    event.preventDefault()
+    event.stopPropagation()
+    trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+    return
+  }
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+  if (!['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  const directory = node.data as DirectoryNode
+  if (event.key === 'Enter' || event.key === ' ') {
+    emit('select', directory.root, directory.path)
+  } else if (event.key === 'ArrowRight') {
+    if (!node.expanded) node.expand(() => expand(directory))
+    else target.querySelector<HTMLElement>('[role="group"] [role="treeitem"]')?.focus()
+  } else if (node.expanded) {
+    node.collapse()
+    collapse(directory)
+  } else {
+    target.parentElement?.closest<HTMLElement>('[role="treeitem"]')?.focus()
+  }
+}
 
 const emit = defineEmits<{
   select: [folder: FolderDto, path: string]
@@ -41,8 +83,15 @@ const loadNode: LoadFunction = async (node, resolve, reject) => {
 }
 
 function refresh() {
+  const focused = document.activeElement as HTMLElement | null
+  const key = tree.value?.$el.contains(focused) ? focused?.dataset.key : null
   loadError.value = null
   generation.value += 1
+  if (key) void nextTick(() => {
+    const nodes = tree.value?.$el.querySelectorAll('[role="treeitem"]') as NodeListOf<HTMLElement> | undefined
+    const target = [...nodes ?? []].find((node) => node.dataset.key === key) ?? nodes?.[0]
+    target?.focus({ preventScroll: true })
+  })
 }
 
 defineExpose({ refresh })
@@ -102,8 +151,10 @@ function updatedTime(value?: string | null): string {
 <template>
   <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
   <el-tree
+    ref="tree"
     :key="generation"
     class="folder-tree"
+    data-focus-region
     :data="roots"
     node-key="key"
     :props="{ label: 'label', class: (data: TreeNodeData) => data.isRoot ? 'root-directory' : '' }"
@@ -114,6 +165,8 @@ function updatedTime(value?: string | null): string {
     :auto-expand-parent="false"
     :expand-on-click-node="true"
     highlight-current
+    @keydown.capture="onKeydown"
+    @focusin="onFocus"
     @node-click="(data: DirectoryNode) => emit('select', data.root, data.path)"
     @node-expand="expand"
     @node-collapse="collapse"
@@ -123,6 +176,7 @@ function updatedTime(value?: string | null): string {
         v-if="data.isRoot"
         class="folder-dropdown"
         trigger="contextmenu"
+        :tabindex="-1"
         @command="(command: string) => onCommand(command, data.root)"
       >
         <span class="folder-node root-folder-node">

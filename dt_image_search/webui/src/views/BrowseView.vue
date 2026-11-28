@@ -3,7 +3,7 @@
 // images on the right (descend into subfolders; breadcrumb to go back up).
 // UI only — all data comes from the index server API; live fs_changed events
 // debounce-refresh the current view.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { FolderDto, FileDto } from '../api/types'
@@ -14,6 +14,7 @@ import { useLiveRefresh } from '../composables/useLiveRefresh'
 import FolderTree from '../components/FolderTree.vue'
 import ImageGrid from '../components/ImageGrid.vue'
 import AddFolderButton from '../components/AddFolderButton.vue'
+import { focusRegion, hasOpenOverlay, isComposing, isMac } from '../keyboard'
 
 const router = useRouter()
 const folderStore = useFoldersStore()
@@ -27,11 +28,26 @@ const files = ref<FileDto[]>([])
 const loadingFiles = ref(false)
 const browseError = ref<string | null>(null)
 const folderTree = ref<InstanceType<typeof FolderTree> | null>(null)
+const grid = ref<InstanceType<typeof ImageGrid> | null>(null)
+const browseView = ref<HTMLElement | null>(null)
 let browseRevision = 0
+let displayedDirectory = ''
 
 onMounted(() => {
   void refreshAll()
+  void restoreFocus()
 })
+onActivated(restoreFocus)
+
+async function restoreFocus() {
+  const returnId = viewer.sourcePath === '/' ? viewer.returnFocusId : null
+  await nextTick()
+  if (router.currentRoute.value.path !== '/') return
+  if ((!returnId || !grid.value?.focus(returnId)) && browseView.value) {
+    focusRegion(browseView.value)
+  }
+  if (returnId) viewer.returnFocusId = null
+}
 
 useLiveRefresh(events, () => { void refreshAll() })
 
@@ -54,8 +70,12 @@ async function refresh() {
   const revision = ++browseRevision
   loadingFiles.value = true
   browseError.value = null
-  files.value = []
-  subfolders.value = []
+  const directory = JSON.stringify([selectedFolder.value.id, currentPath.value])
+  if (directory !== displayedDirectory) {
+    files.value = []
+    subfolders.value = []
+    displayedDirectory = directory
+  }
   try {
     const resp = await api.browse(selectedFolder.value.id, currentPath.value)
     if (revision !== browseRevision) return
@@ -96,6 +116,27 @@ async function toRoot() {
   }
 }
 
+const canGoUp = computed(() => !!selectedFolder.value
+  && currentPath.value.replace(/\/+$/, '') !== selectedFolder.value.path.replace(/\/+$/, ''))
+
+function goUp() {
+  if (!canGoUp.value || !selectedFolder.value) return
+  const path = currentPath.value.replace(/\/+$/, '')
+  void descend(path.slice(0, path.lastIndexOf('/') + 1) || selectedFolder.value.path)
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented || isComposing(event) || hasOpenOverlay() || event.shiftKey) return
+  const up = isMac
+    ? event.metaKey && !event.ctrlKey && !event.altKey
+    : event.altKey && !event.ctrlKey && !event.metaKey
+  if (up && event.key === 'ArrowUp') {
+    event.preventDefault()
+    event.stopPropagation()
+    goUp()
+  }
+}
+
 function onTreeChanged() {
   void refreshAll()
 }
@@ -126,11 +167,12 @@ const rootLabel = computed(() => {
 </script>
 
 <template>
-  <el-container class="browse-view">
+  <div ref="browseView" class="browse-view" @keydown.capture="onKeydown">
+  <el-container class="browse-layout">
     <el-aside width="var(--dts-layout-sidebar-width)" class="folder-aside">
       <div class="aside-header">
         <AddFolderButton @changed="onTreeChanged" />
-        <el-button link @click="refreshAll">刷新</el-button>
+        <el-button link data-command="refresh" @click="refreshAll">刷新</el-button>
       </div>
       <el-empty v-if="!hasFolders" description="还没有文件夹,点击“添加文件夹”开始" />
       <FolderTree
@@ -142,16 +184,19 @@ const rootLabel = computed(() => {
         @changed="onTreeChanged"
       />
     </el-aside>
-    <el-main class="files-main" v-loading="loadingFiles">
+    <el-main class="files-main" v-loading="loadingFiles" tabindex="-1" data-focus-region aria-label="目录内容">
       <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
       <el-empty v-if="!selectedFolder" description="选择左侧文件夹浏览图片" />
       <template v-else>
-        <el-breadcrumb v-if="crumbs.length" class="crumbs">
+        <el-button :disabled="!canGoUp" @click="goUp">
+          上级目录
+        </el-button>
+        <el-breadcrumb class="crumbs">
           <el-breadcrumb-item>
-            <el-link underline="never" @click="toRoot">{{ rootLabel }}</el-link>
+            <el-button link @click="toRoot">{{ rootLabel }}</el-button>
           </el-breadcrumb-item>
           <el-breadcrumb-item v-for="crumb in crumbs" :key="crumb.path">
-            <el-link underline="never" @click="descend(crumb.path)">{{ crumb.label }}</el-link>
+            <el-button link @click="descend(crumb.path)">{{ crumb.label }}</el-button>
           </el-breadcrumb-item>
         </el-breadcrumb>
 
@@ -167,15 +212,20 @@ const rootLabel = computed(() => {
         </div>
 
         <el-empty v-if="!files.length && !loadingFiles && !browseError" description="此目录下没有图片" />
-        <ImageGrid v-else :items="files" @open="open" />
+        <ImageGrid v-else ref="grid" :items="files" @open="open" />
       </template>
     </el-main>
   </el-container>
+  </div>
 </template>
 
 <style scoped>
 .browse-view {
   height: calc(100vh - var(--dts-space-l));
+}
+
+.browse-layout {
+  height: 100%;
 }
 
 .folder-aside {

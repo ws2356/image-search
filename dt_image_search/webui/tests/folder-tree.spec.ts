@@ -201,6 +201,34 @@ describe('FolderTree directories', () => {
     expect(wrapper.findAll('.folder-path').some((label) => label.text() === '2026')).toBe(false)
   })
 
+  it('retains keyboard-expanded branches and tree focus across refresh', async () => {
+    renderTree()
+    const root = wrapper.find<HTMLElement>('[role="treeitem"]')
+    root.element.focus()
+    await root.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(root.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1)
+    wrapper.vm.$.exposed!.refresh()
+    await flushPromises()
+    const refreshed = wrapper.find<HTMLElement>('[role="treeitem"]')
+    expect(refreshed.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(refreshed.element)
+    expect(row('/photos/2026/').exists()).toBe(true)
+  })
+
+  it('keeps a keyboard-collapsed branch closed after refresh', async () => {
+    renderTree()
+    const root = wrapper.find<HTMLElement>('[role="treeitem"]')
+    root.element.focus()
+    await root.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    await root.trigger('keydown', { key: 'ArrowLeft' })
+    wrapper.vm.$.exposed!.refresh()
+    await flushPromises()
+    expect(wrapper.find('[role="treeitem"]').attributes('aria-expanded')).toBe('false')
+  })
+
   it('reveals and highlights a directory selected through breadcrumbs or browse buttons', async () => {
     renderTree()
     await wrapper.setProps({ selectedFolderId: '1', selectedPath: '/photos/2026/trip/' })

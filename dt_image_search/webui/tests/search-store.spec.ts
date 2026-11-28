@@ -104,4 +104,51 @@ describe('useSearchStore', () => {
 
     expect(store.results).toEqual([{ id: '2', path: 'b', folder_id: '1', score: 0.9 }])
   })
+
+  it('submits immediately and cancels the scheduled debounce request', async () => {
+    const store = useSearchStore()
+    vi.mocked(api.search).mockResolvedValue({ results: [] })
+    store.runSearch('beach')
+    store.submitSearch()
+    expect(api.search).toHaveBeenCalledExactlyOnceWith('beach')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(api.search).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not resubmit the same query while it is in flight', async () => {
+    const store = useSearchStore()
+    let finish!: (value: { results: [] }) => void
+    vi.mocked(api.search).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    store.query = 'beach'
+    store.submitSearch()
+    store.submitSearch()
+    expect(api.search).toHaveBeenCalledTimes(1)
+    finish({ results: [] })
+    await vi.runAllTimersAsync()
+    expect(store.searching).toBe(false)
+  })
+
+  it('rejects the previous query response during the new debounce window', async () => {
+    const store = useSearchStore()
+    let finish!: (value: { results: [] }) => void
+    vi.mocked(api.search).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    store.runSearch('old')
+    await vi.advanceTimersByTimeAsync(300)
+    store.runSearch('new')
+    finish({ results: [] })
+    await Promise.resolve()
+    expect(store.resultsQuery).toBe('')
+    expect(store.searching).toBe(true)
+    store.runSearch('')
+  })
+
+  it('reports a failed search without an unhandled rejection', async () => {
+    const store = useSearchStore()
+    vi.mocked(api.search).mockRejectedValue(new Error('offline'))
+    store.query = 'beach'
+    store.submitSearch()
+    await vi.runAllTimersAsync()
+    expect(store.error).toBe('搜索失败，请重试')
+    expect(store.searching).toBe(false)
+  })
 })

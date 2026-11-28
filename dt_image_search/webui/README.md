@@ -79,6 +79,27 @@ the same status snapshot. Search and settings consume that shared state.
 responses from closed connections and tells mounted browse views to refresh.
 Page-specific selection and loading state remain in their views.
 
+Keyboard navigation follows the native Tab / Shift+Tab order through navigation,
+controls and content. On the search page, Enter submits immediately and Tab or
+Arrow Down enters the results. While loading, the results region remains a Tab
+stop; results receive focus when ready only if the user has entered that region.
+Each image list has one Tab stop. Arrow keys move between images, Home / End
+select the first / last image, and Enter / Space opens the viewer. Shift+Tab
+returns from search results to the query.
+
+Escape on the search page returns to Browse without clearing the query or the
+previously browsed directory. Escape in the viewer returns to the source list
+and focuses the last viewed image. Browse and Search are cached by the router
+shell to retain their local selection and scroll state. Directory tree arrows
+expand, collapse and move focus; Enter / Space browses the focused directory,
+and Shift+F10 opens a registered root's context menu.
+
+The header's 快捷键 entry opens the keyboard guide, including Cmd+F / Ctrl+F
+for search and F6 / Shift+F6 for switching major regions. Commands that conflict
+with browser shortcuts, such as Cmd+1 / Ctrl+1, are enabled only inside the
+native desktop shell. Open dialogs, menus and IME composition take priority
+over page navigation.
+
 The browse sidebar is a lazy directory tree with one root per registered folder.
 Registered roots show the directory name on the first line, truncated in the
 middle when necessary; hovering shows the full path. The second line shows the

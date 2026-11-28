@@ -10,9 +10,13 @@ export interface ViewerItem {
 // from (search results or browse listing).
 export const useViewerStore = defineStore('viewer', () => {
   const items = ref<ViewerItem[]>([])
+  const sourcePath = ref('/')
+  const returnFocusId = ref<string | null>(null)
 
-  function setContext(newItems: ViewerItem[]) {
+  function setContext(newItems: ViewerItem[], source = '/') {
     items.value = newItems
+    sourcePath.value = source
+    returnFocusId.value = null
   }
 
   function current(id: string): ViewerItem | null {
@@ -26,5 +30,5 @@ export const useViewerStore = defineStore('viewer', () => {
     return next >= 0 && next < items.value.length ? items.value[next].id : null
   }
 
-  return { items, setContext, current, neighborOf }
+  return { items, sourcePath, returnFocusId, setContext, current, neighborOf }
 })

@@ -41,7 +41,7 @@ describe('App smoke', () => {
 
     const wrapper = mount(App, { global: { plugins: [router, createPinia()] } })
 
-    const items = wrapper.findAll('.el-menu-item')
+    const items = wrapper.findAll('.app-nav-link')
     expect(items.map((li) => li.text())).toEqual(['浏览', '搜索', '设置'])
     expect(items[0].classes()).toContain('is-active')
     await items[1].trigger('click')

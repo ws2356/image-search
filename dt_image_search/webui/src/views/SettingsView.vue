@@ -24,10 +24,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="settings-view" v-loading="loading">
+  <div class="settings-view" v-loading="loading" tabindex="-1" data-focus-region aria-label="设置与状态">
     <div class="settings-header">
       <h2>设置与状态</h2>
-      <el-button @click="statusStore.refresh">刷新</el-button>
+      <el-button data-command="refresh" @click="statusStore.refresh">刷新</el-button>
     </div>
 
     <el-alert v-if="error" type="error" :title="error" :closable="false" />

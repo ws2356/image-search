@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // Full-size image viewer with keyboard navigation within the list the user
 // came from (search results or browse listing).
-import { computed, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { useViewerStore } from '../stores/viewer'
 import { shellApi, hasShellApi } from '../shell/bridge'
+import { hasOpenOverlay, isComposing, isEditable } from '../keyboard'
 
 const route = useRoute()
 const router = useRouter()
 const viewer = useViewerStore()
+const stage = ref<HTMLElement | null>(null)
 
 const fileId = computed(() => String(route.params.fileId))
 const currentItem = computed(() => viewer.current(fileId.value))
@@ -23,32 +25,49 @@ function reveal() {
 }
 
 function goTo(id: string | null) {
-  if (id) void router.push(`/viewer/${id}`)
+  if (id) void router.replace(`/viewer/${id}`)
 }
 
+function close() {
+  void router.replace(viewer.sourcePath)
+}
+
+onBeforeRouteLeave((destination) => {
+  if (destination.path === viewer.sourcePath) viewer.returnFocusId = fileId.value
+})
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'ArrowLeft') goTo(prevId.value)
-  else if (e.key === 'ArrowRight') goTo(nextId.value)
+  if (e.defaultPrevented || isComposing(e) || isEditable(e.target) || hasOpenOverlay()
+    || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    goTo(prevId.value)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    goTo(nextId.value)
+  } else if (e.key === 'Escape' || (e.key === ' ' && e.target === stage.value)) {
+    e.preventDefault()
+    close()
+  }
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
+  stage.value?.focus()
 })
 </script>
 
 <template>
-  <div class="viewer-view">
+  <div class="viewer-view" @keydown="onKeydown">
     <div class="viewer-toolbar">
+      <el-button data-command="close-viewer" @click="close">返回{{ viewer.sourcePath === '/search' ? '搜索结果' : '浏览' }}</el-button>
       <el-button :disabled="!prevId" @click="goTo(prevId)">← 上一张</el-button>
       <el-button :disabled="!nextId" @click="goTo(nextId)">下一张 →</el-button>
-      <el-button v-if="hasShellApi()" link @click="reveal">在文件管理器中显示</el-button>
+      <el-button v-if="hasShellApi()" data-command="reveal" link @click="reveal">
+        在文件管理器中显示
+      </el-button>
       <span class="viewer-path">{{ currentItem?.path ?? fileId }}</span>
     </div>
-    <div class="viewer-stage">
+    <div ref="stage" class="viewer-stage" tabindex="0" data-focus-region aria-label="图片大图，左右切换，空格或 Escape 返回列表">
       <img class="viewer-image" :src="api.fileUrl(fileId)" :alt="fileId" />
     </div>
   </div>
@@ -67,6 +86,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--dts-space-s);
+  flex-wrap: wrap;
 }
 
 .viewer-path {

@@ -118,6 +118,15 @@ for test in "${unit_and_functional_tests[@]}"; do
   fi
 done
 
+echo "Running WebUI tests..."
+if ! (
+  cd "$this_dir/../webui"
+  webui_package_manager="$(node -p "require('./package.json').packageManager")"
+  npm exec --yes "--package=$webui_package_manager" -- pnpm test
+); then
+  has_failed=true
+fi
+
 # Run UI tests only on Windows os
 # if [[ "$OSTYPE" == "msys" ]]; then
 #   if [ "$need_build" = true ]; then

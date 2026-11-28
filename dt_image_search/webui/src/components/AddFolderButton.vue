@@ -29,7 +29,7 @@ async function onClick() {
 </script>
 
 <template>
-  <el-button v-if="hasShellApi()" type="primary" :loading="adding" @click="onClick">
+  <el-button v-if="hasShellApi()" data-command="add-folder" type="primary" :loading="adding" @click="onClick">
     添加文件夹
   </el-button>
 </template>

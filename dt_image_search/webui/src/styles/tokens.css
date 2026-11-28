@@ -78,3 +78,10 @@ body {
   color: var(--dts-color-text-primary);
   background-color: var(--dts-color-bg-page);
 }
+
+button:focus-visible,
+a:focus-visible,
+[role="treeitem"]:focus-visible {
+  outline: var(--dts-border-width) solid var(--dts-color-primary);
+  outline-offset: var(--dts-border-width);
+}
