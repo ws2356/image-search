@@ -64,6 +64,11 @@ and token:
 cd dt_image_search/webui && DTS_DEV_PORT=8000 VITE_DTS_TOKEN=local-dev npm exec pnpm dev
 ```
 
+Without `--port`, the index server chooses a free port automatically for the
+desktop shell. To use that mode with Vite, set `DTS_DEV_PORT` to the actual
+port printed in `DTS_READY`; Vite defaults to 8000 when it is unset. Restart
+Vite after changing `DTS_DEV_PORT`.
+
 Open `http://localhost:5173/?auth=local-dev` to replace any previously stored
 token. Browser-only mode has no native bridge, so **添加文件夹** requires the
 desktop shell.
