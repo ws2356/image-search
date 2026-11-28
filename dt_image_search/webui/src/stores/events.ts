@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
-import { computed, onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import { getToken } from '../auth/token'
 import { useStatusStore } from './status'
+import type { ModelDownloadStatus } from '../api/types'
 
 type Listener = (event: string, data: Record<string, unknown>) => void
 
@@ -9,15 +10,11 @@ const BASE_DELAY_MS = 1000
 const MAX_DELAY_MS = 30000
 
 export const useEventsStore = defineStore('events', () => {
-  const latestStatusMessage = ref<string | null>(null)
-  const failureDismissed = ref(false)
   const connected = ref(false)
   const status = useStatusStore()
-  const modelLoadFailed = computed(() => status.modelState === 'failed' && !failureDismissed.value)
 
   let ws: WebSocket | null = null
   let attempt = 0
-  let messageRevision = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<Listener>()
 
@@ -40,11 +37,8 @@ export const useEventsStore = defineStore('events', () => {
       if (ws !== socket) return
       connected.value = true
       attempt = 0 // reset backoff after a successful connection
-      const previousMessageRevision = messageRevision
       const refreshed = await status.refresh()
       if (!refreshed || ws !== socket) return
-      if (messageRevision === previousMessageRevision) latestStatusMessage.value = null
-      failureDismissed.value = false
       listeners.forEach((fn) => fn('status_refreshed', {}))
     }
     socket.onmessage = (msg) => {
@@ -74,23 +68,14 @@ export const useEventsStore = defineStore('events', () => {
   }
 
   function handle(event: string, data: Record<string, unknown>) {
-    if (event === 'status_message') {
-      messageRevision += 1
-      latestStatusMessage.value = String(data.message ?? '')
-    } else if (event === 'model_load_failed') {
-      failureDismissed.value = false
-      status.cancelRefresh()
-      status.modelState = 'failed'
+    if (event === 'model_load_failed') {
+      status.updateModelState('failed')
+    } else if (event === 'model_state_changed') {
+      status.updateModelState(String(data.model_state))
+    } else if (event === 'model_download_progress') {
+      status.updateModelDownload(data as unknown as ModelDownloadStatus)
     }
     listeners.forEach((fn) => fn(event, data))
-  }
-
-  function clearStatusMessage() {
-    latestStatusMessage.value = null
-  }
-
-  function clearModelLoadFailed() {
-    failureDismissed.value = true
   }
 
   function disconnect() {
@@ -106,13 +91,9 @@ export const useEventsStore = defineStore('events', () => {
   onScopeDispose(disconnect)
 
   return {
-    latestStatusMessage,
-    modelLoadFailed,
     connected,
     onEvent,
     connect,
     disconnect,
-    clearStatusMessage,
-    clearModelLoadFailed,
   }
 })

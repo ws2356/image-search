@@ -57,6 +57,19 @@ class TestStatusMessenger(unittest.TestCase):
         self.assertEqual(seen, {"message": "via bus"})
         d.dispose()
 
+    def test_error_severity_is_forwarded_without_changing_legacy_text_subscriptions(self):
+        seen = {}
+        received = []
+        subscription = default_bus.subscribe(status_messenger._EVENT, lambda **data: seen.update(data))
+        legacy_subscription = status_messenger.subscribe(received.append)
+        self.addCleanup(subscription.dispose)
+        self.addCleanup(legacy_subscription.dispose)
+
+        status_messenger.show("Download failed", level="error")
+
+        self.assertEqual(seen, {"message": "Download failed", "level": "error"})
+        self.assertEqual(received, ["Download failed"])
+
 
 if __name__ == "__main__":
     unittest.main()

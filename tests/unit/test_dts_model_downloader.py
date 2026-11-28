@@ -8,6 +8,7 @@ import unittest.mock
 from pathlib import Path
 
 from dt_image_search.index import dts_model_downloader
+from dt_image_search.tools.dts_event_bus import default_bus
 
 _VALID_CONTENT = b"model-data"
 
@@ -51,8 +52,11 @@ class DtsModelDownloaderTests(unittest.TestCase):
         dts_model_downloader.model_downloaded_event.clear()
         dts_model_download_failed_event = dts_model_downloader.model_download_failed_event
         dts_model_download_failed_event.clear()
+        self._progress_patch = unittest.mock.patch.object(dts_model_downloader, "_download_progress", None)
+        self._progress_patch.start()
 
     def tearDown(self):
+        self._progress_patch.stop()
         self._tmp_dir.cleanup()
 
     def _run(self):
@@ -77,6 +81,7 @@ class DtsModelDownloaderTests(unittest.TestCase):
         self.assertEqual(len(attempts), 3)
         self.assertEqual(self.ctx.processed, [])
         self.assertTrue(dts_model_downloader.model_download_failed_event.is_set())
+        self.assertEqual(dts_model_downloader.get_download_progress()["state"], "failed")
         # the partial tmp stays behind so the next startup can resume it
         self.assertEqual(Path(self.tmp_path).read_bytes(), b"stale-partial")
 
@@ -112,6 +117,7 @@ class DtsModelDownloaderTests(unittest.TestCase):
         self.assertEqual(attempts_seen, [0, 7])
         self.assertEqual(self.ctx.processed, [self.tmp_path])
         self.assertTrue(dts_model_downloader.model_downloaded_event.is_set())
+        self.assertEqual(dts_model_downloader.get_download_progress()["state"], "completed")
 
     def test_server_ignoring_range_restarts_from_scratch(self):
         """A 200 (no Range support) answer with an existing partial must rewrite, not append."""
@@ -158,6 +164,34 @@ class DtsModelDownloaderTests(unittest.TestCase):
             self._run()
         spy.assert_not_called()
         self.assertTrue(dts_model_downloader.model_downloaded_event.is_set())
+
+    def test_resume_progress_is_available_in_snapshot_and_live_events(self):
+        Path(self.tmp_path).write_bytes(b"partial")
+        received = []
+        subscription = default_bus.subscribe("model_download_progress", lambda **data: received.append(data))
+        self.addCleanup(subscription.dispose)
+        response = FakeResponse(206, [b"x", b"y"])
+        response.headers = {"content-length": "2"}
+        with unittest.mock.patch.object(dts_model_downloader.requests, "get", return_value=response):
+            dts_model_downloader._download_with_progress(self.ctx.get_model_download_url(), self.tmp_path)
+
+        self.assertEqual(received[0], {"state": "downloading", "downloaded_bytes": 7, "total_bytes": 9})
+        progress = dts_model_downloader.get_download_progress()
+        self.assertEqual(progress, {"state": "downloading", "downloaded_bytes": 9, "total_bytes": 9})
+        self.assertEqual(received[-1], progress)
+        progress["downloaded_bytes"] = 0
+        self.assertEqual(dts_model_downloader.get_download_progress()["downloaded_bytes"], 9)
+
+    def test_transfer_without_content_length_reports_bytes_without_a_percentage(self):
+        response = FakeResponse(200, [b"model", b"-data"])
+        response.headers = {}
+        with unittest.mock.patch.object(dts_model_downloader.requests, "get", return_value=response):
+            dts_model_downloader._download_with_progress(self.ctx.get_model_download_url(), self.tmp_path)
+
+        self.assertEqual(Path(self.tmp_path).read_bytes(), _VALID_CONTENT)
+        self.assertEqual(dts_model_downloader.get_download_progress(), {
+            "state": "downloading", "downloaded_bytes": len(_VALID_CONTENT), "total_bytes": None,
+        })
 
 
 if __name__ == "__main__":

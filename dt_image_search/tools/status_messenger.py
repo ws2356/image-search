@@ -23,6 +23,9 @@ def subscribe(callback: Callable[[str], None]) -> _Disposable:
     return _Disposable(subscription)
 
 
-def show(message: str) -> None:
+def show(message: str, *, level: str = "info") -> None:
     """Publish a status message to all subscribers (thread-safe)."""
-    default_bus.publish(_EVENT, message=message)
+    payload = {"message": message}
+    if level != "info":
+        payload["level"] = level
+    default_bus.publish(_EVENT, **payload)

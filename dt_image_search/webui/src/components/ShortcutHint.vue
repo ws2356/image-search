@@ -13,7 +13,9 @@ defineProps<{ keys: string }>()
 <style scoped>
 .shortcut-hint {
   display: inline-block;
-  padding-inline: var(--dts-space-xs);
+  padding-block: var(--dts-space-xs);
+  padding-inline: var(--dts-space-s);
+  margin-inline: var(--dts-space-xs);
   border: var(--dts-border-width) solid var(--dts-color-border);
   border-radius: var(--dts-radius-s);
   background: var(--dts-color-bg-surface);

@@ -2,7 +2,10 @@
 # to every connected web UI client as {"event": ..., "data": {...}} envelopes.
 from dt_image_search.tools.dts_event_bus import default_bus
 
-EVENT_NAMES = ("status_message", "fs_changed", "folder_deleted_from_ui", "model_load_failed")
+EVENT_NAMES = (
+    "status_message", "fs_changed", "folder_deleted_from_ui", "model_load_failed",
+    "model_download_progress", "model_state_changed",
+)
 
 
 def _sanitize(value):

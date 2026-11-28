@@ -79,6 +79,17 @@ the same status snapshot. Search and settings consume that shared state.
 responses from closed connections and tells mounted browse views to refresh.
 Page-specific selection and loading state remain in their views.
 
+Progress does not occupy a global status banner. Operation errors appear as
+transient, dismissible messages at the top center of the window; repeated
+identical visible messages are grouped. Ordinary indexing updates stay in the
+folder badges. Settings owns the model download display (percentage and
+downloaded size, or an indeterminate progress bar when the total is unknown).
+`GET /status` includes `model_download` alongside `model_state`; live
+`model_download_progress` and `model_state_changed` events keep it current.
+Newer model events take precedence over an HTTP snapshot already in flight.
+Backend status messages with `level: "error"` produce toasts; informational
+`status_message` events remain available to legacy clients without UI banners.
+
 Keyboard navigation follows the native Tab / Shift+Tab order through navigation,
 controls and content. On the search page, Enter submits immediately and Tab or
 Arrow Down enters the results. While loading, the results region remains a Tab

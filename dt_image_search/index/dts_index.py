@@ -19,6 +19,7 @@ from dt_image_search.index.dts_model_downloader import (
     model_download_failed_event,
     model_downloaded_event,
     retry_model_download,
+    update_download_progress,
 )
 from dt_image_search.model.dts_folder import Folder
 from dt_image_search.model.dts_file import File
@@ -596,6 +597,7 @@ def _set_model_failed(message: str):
     Args:
         message: message to log.
     """
+    global _model_state
     with _model_state_lock:
         _model_state = MODEL_STATE_FAILED
         _model_load_failed_event.set()
@@ -626,6 +628,7 @@ def reload_model(ctx: BMContext):
 
 
 def publish_model_load_failure() -> None:
+    global _model_state
     with _model_state_lock:
         _model_state = MODEL_STATE_FAILED
         _model_load_failed_event.set()
@@ -661,6 +664,7 @@ def _preload_model(ctx: BMContext):
         _model_state = MODEL_STATE_LOADING
 
     def progress_callback(downloaded_bytes: int, total_bytes: typing.Optional[int], filename: str):
+        update_download_progress("downloading", downloaded_bytes, total_bytes)
         if total_bytes:
             percent = (downloaded_bytes / total_bytes) * 100
             status_messenger.show(
@@ -679,6 +683,7 @@ def _preload_model(ctx: BMContext):
                 pretrained=ctx.get_pretrained_model_name(),
                 download_callback=_throttled_progress_callback
                 )
+            update_download_progress("completed")
             log("info", message=f"Attempt {_attempt + 1} model downloaded")
             status_messenger.show("Model downloaded")
 
@@ -692,6 +697,7 @@ def _preload_model(ctx: BMContext):
                 _model_state = MODEL_STATE_READY
                 _model_loaded_event.set()
 
+            default_bus.publish("model_state_changed", model_state=MODEL_STATE_READY)
             status_messenger.show("Model inited")
             # with create_db_conn() as conn:
             #     set_config(conn, IS_MODEL_DOWNLOADED, "1")
@@ -745,5 +751,6 @@ def _start_preload(ctx: BMContext):
         _model_loaded_event.clear()
         _model_load_failed_event.clear()
         _model_reload_ready.clear()
+    default_bus.publish("model_state_changed", model_state=MODEL_STATE_LOADING)
     _preload_thread = threading.Thread(target=_preload_model, args=(ctx,), name="model-preload", daemon=True)
     _preload_thread.start()

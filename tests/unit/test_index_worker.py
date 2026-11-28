@@ -90,7 +90,7 @@ class TestIndexWorkerTraversalErrors(unittest.TestCase):
                 [call.args[2] for call in update_folder_status_mock.call_args_list],
                 [0, 1, 3],
             )
-            status_bar_mock.show.assert_any_call(f"Indexing partially failed: {folder.path}")
+            status_bar_mock.show.assert_any_call(f"部分图片索引失败：{folder.path}", level="error")
 
 
 if __name__ == "__main__":

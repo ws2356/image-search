@@ -37,7 +37,14 @@ export interface BrowseResponse {
   files: FileDto[]
 }
 
+export interface ModelDownloadStatus {
+  state: 'downloading' | 'completed' | 'failed'
+  downloaded_bytes: number
+  total_bytes: number | null
+}
+
 export interface StatusResponse {
   model_state: string
+  model_download?: ModelDownloadStatus | null
   folders: FolderDto[]
 }

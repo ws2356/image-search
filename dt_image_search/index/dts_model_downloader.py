@@ -6,12 +6,14 @@ import datetime
 import time
 from pc_common.telemetry.telemetry_client import with_trace, log
 from dt_image_search.tools import status_messenger
+from dt_image_search.tools.dts_event_bus import default_bus
 from dt_image_search.bm_context import BMContext
 
 model_downloaded_event = threading.Event()
 model_download_failed_event = threading.Event()
 _download_active = False
 _download_state_lock = threading.Lock()
+_download_progress = None
 
 _MAX_DOWNLOAD_ATTEMPTS = 3
 _RETRY_PAUSE_SECONDS = 5
@@ -20,12 +22,38 @@ _RETRY_PAUSE_SECONDS = 5
 _HTTP_CONNECT_TIMEOUT_SECONDS = 10
 _HTTP_READ_TIMEOUT_SECONDS = 120
 
+
+def get_download_progress() -> dict | None:
+    """Return a copy of the current model transfer status for reconnecting clients."""
+    with _download_state_lock:
+        return dict(_download_progress) if _download_progress is not None else None
+
+
+def update_download_progress(
+    state: str,
+    downloaded_bytes: int | None = None,
+    total_bytes: int | None = None,
+) -> None:
+    """Retain transfer progress and publish it to live clients."""
+    global _download_progress
+    with _download_state_lock:
+        previous = _download_progress or {}
+        _download_progress = {
+            "state": state,
+            "downloaded_bytes": downloaded_bytes if downloaded_bytes is not None else previous.get("downloaded_bytes", 0),
+            "total_bytes": total_bytes if downloaded_bytes is not None else previous.get("total_bytes"),
+        }
+        progress = dict(_download_progress)
+    default_bus.publish("model_download_progress", **progress)
+
+
 @with_trace("Model.DownloadAttempt")
 def _download_pretrained_model(ctx: BMContext):
     global _download_active
     try:
         if ctx.is_local_cache_valid():
             log("debug", message=f"Model already exists at: {ctx.get_model_cache_path()}")
+            update_download_progress("completed", 0)
             model_downloaded_event.set()
             return
         tmp_path = f"{ctx.get_model_cache_path()}.tmp"
@@ -33,6 +61,7 @@ def _download_pretrained_model(ctx: BMContext):
         # runs continue from it via a Range request); it is only deleted when a
         # checksum proves the content corrupt.
         _cleanup_partial_download(ctx)
+        update_download_progress("downloading", 0)
         status_messenger.show("Downloading model...")
         for attempt in range(_MAX_DOWNLOAD_ATTEMPTS):
             try:
@@ -40,6 +69,7 @@ def _download_pretrained_model(ctx: BMContext):
                 if ctx.is_downloaded_file_valid(tmp_path):
                     ctx.process_downloaded_file(tmp_path)
                     log("info", "model_download", message="Succeeded downloading pretrained model")
+                    update_download_progress("completed")
                     status_messenger.show("Model downloaded")
                     model_downloaded_event.set()
                     break
@@ -54,6 +84,7 @@ def _download_pretrained_model(ctx: BMContext):
             raise RuntimeError(f"Model download failed after {_MAX_DOWNLOAD_ATTEMPTS} attempts")
     except Exception as exc:
         log("error", "model_download", message=f"Failed to download pretrained model: {exc}")
+        update_download_progress("failed")
         status_messenger.show("Model download failed")
         _cleanup_partial_download(ctx)
         model_download_failed_event.set()
@@ -127,6 +158,9 @@ def _download_with_progress(url, dest_path, chunk_size=4096):
     total_length = response.headers.get("content-length")
     if total_length is not None:
         total_length = int(total_length) + downloaded
+        if total_length <= 0:
+            total_length = None
+    update_download_progress("downloading", downloaded, total_length)
 
     _last_report_time = None
     mode = "ab" if downloaded > 0 else "wb"
@@ -138,9 +172,12 @@ def _download_with_progress(url, dest_path, chunk_size=4096):
             downloaded += len(chunk)
 
             # Calculate progress
-            percent = downloaded / total_length * 100
+            percent = downloaded / total_length * 100 if total_length else None
             now = datetime.datetime.now()
-            if _last_report_time is None or (now - _last_report_time).total_seconds() >= 3 or percent >= 100:
+            if _last_report_time is None or (now - _last_report_time).total_seconds() >= 3 or (percent is not None and percent >= 100):
                 _last_report_time = now
-                status_messenger.show(f"Downloading model... {percent:.1f}%")
-                log("debug", message=f"Download progress: {percent:.1f}%")
+                update_download_progress("downloading", downloaded, total_length)
+                if percent is not None:
+                    status_messenger.show(f"Downloading model... {percent:.1f}%")
+                    log("debug", message=f"Download progress: {percent:.1f}%")
+    update_download_progress("downloading", downloaded, total_length)

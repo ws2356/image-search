@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
@@ -88,6 +89,47 @@ class TestDTSIndex(unittest.TestCase):
         self.ctx = MagicMock(spec=BMContext)
         self.ctx.model_name = "ViT-B-32"
         self.ctx.pretrained_model = "laion2b_s34b_b79k"
+
+    def test_load_failure_is_visible_in_status_snapshot(self):
+        with (
+            patch.object(dts_index, "_model_state", "loading"),
+            patch.object(dts_index, "_model_load_failed_event", threading.Event()),
+            patch.object(dts_index, "_model_reload_ready", threading.Event()),
+        ):
+            dts_index._set_model_failed("Model load failed")
+            self.assertEqual(dts_index.get_model_state(), "failed")
+            self.assertFalse(dts_index.model_is_ready())
+
+    def test_published_load_failure_is_visible_in_status_snapshot(self):
+        with (
+            patch.object(dts_index, "_model_state", "loading"),
+            patch.object(dts_index, "_model_load_failed_event", threading.Event()),
+            patch.object(dts_index, "_model_reload_ready", threading.Event()),
+        ):
+            dts_index.publish_model_load_failure()
+            self.assertEqual(dts_index.get_model_state(), "failed")
+
+    def test_successful_model_load_notifies_live_clients(self):
+        downloaded = threading.Event()
+        downloaded.set()
+        received = []
+        subscription = dts_index.default_bus.subscribe("model_state_changed", lambda **data: received.append(data))
+        self.addCleanup(subscription.dispose)
+        with (
+            patch.object(dts_index, "_model_state", "loading"),
+            patch.object(dts_index, "_model_loaded_event", threading.Event()),
+            patch.object(dts_index, "_model_load_failed_event", threading.Event()),
+            patch.object(dts_index, "_model_reload_ready", threading.Event()),
+            patch.object(dts_index, "model_downloaded_event", downloaded),
+            patch.object(dts_index, "model_download_failed_event", threading.Event()),
+            patch.object(dts_index, "_model", None),
+            patch.object(dts_index, "_preprocess", None),
+            patch.object(dts_index, "_tokenizer", None),
+            patch.object(mock_open_clip, "create_model_and_transforms", return_value=(MagicMock(), None, MagicMock())),
+        ):
+            dts_index._preload_model(self.ctx)
+            self.assertEqual(dts_index.get_model_state(), "ready")
+        self.assertEqual(received, [{"model_state": "ready"}])
 
     @patch('dt_image_search.index.dts_index.faiss')
     @patch('os.path.exists')

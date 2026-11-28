@@ -56,16 +56,18 @@ describe('useEventsStore', () => {
 
   it('connects with the auth query param and dispatches envelopes', () => {
     const store = useEventsStore()
+    const listener = vi.fn()
+    store.onEvent(listener)
     store.connect()
 
     const ws = FakeWebSocket.instances[0]
     expect(ws.url).toContain('/events?auth=tok')
 
     ws.receive({ event: 'status_message', data: { message: 'indexing 1/2' } })
-    expect(store.latestStatusMessage).toBe('indexing 1/2')
+    expect(listener).toHaveBeenCalledWith('status_message', { message: 'indexing 1/2' })
 
     ws.receive({ event: 'model_load_failed', data: {} })
-    expect(store.modelLoadFailed).toBe(true)
+    expect(useStatusStore().modelState).toBe('failed')
   })
 
   it('notifies listeners on fs_changed for refresh flows', () => {
@@ -135,13 +137,15 @@ describe('useEventsStore', () => {
     expect(api.getStatus).toHaveBeenCalledTimes(2)
   })
 
-  it('replaces stale folder/model state and banners after reconnect', async () => {
+  it('replaces stale folder/model/download state after reconnect', async () => {
     const folder = { id: '1', path: '/photos/', status: 2, added_at: 'today' }
-    vi.mocked(api.getStatus).mockResolvedValue({ model_state: 'ready', folders: [folder] })
+    const download = { state: 'completed' as const, downloaded_bytes: 100, total_bytes: 100 }
+    vi.mocked(api.getStatus).mockResolvedValue({ model_state: 'ready', model_download: download, folders: [folder] })
     const events = useEventsStore()
     const status = useStatusStore()
     const folders = useFoldersStore()
     status.modelState = 'loading'
+    status.modelDownload = { state: 'downloading', downloaded_bytes: 20, total_bytes: 100 }
     folders.folders = [{ ...folder, status: 1 }]
     events.connect()
     const first = FakeWebSocket.instances[0]
@@ -155,21 +159,35 @@ describe('useEventsStore', () => {
     expect(status.modelState).toBe('ready')
     expect(folders.folders).toEqual([folder])
     expect(status.snapshot?.folders).toEqual([folder])
-    expect(events.latestStatusMessage).toBeNull()
-    expect(events.modelLoadFailed).toBe(false)
+    expect(status.modelDownload).toEqual(download)
   })
 
-  it('preserves progress messages received while the status request is pending', async () => {
+  it('preserves newer model events while still applying folders from a pending snapshot', async () => {
     let finish!: (value: { model_state: string; folders: [] }) => void
     vi.mocked(api.getStatus).mockReturnValue(new Promise((resolve) => { finish = resolve }))
     const events = useEventsStore()
+    const status = useStatusStore()
     events.connect()
     const ws = FakeWebSocket.instances[0]
     ws.open()
-    ws.receive({ event: 'status_message', data: { message: 'new work' } })
-    finish({ model_state: 'ready', folders: [] })
+    const download = { state: 'downloading', downloaded_bytes: 70, total_bytes: 100 }
+    ws.receive({ event: 'model_download_progress', data: download })
+    ws.receive({ event: 'model_load_failed', data: {} })
+    finish({ model_state: 'loading', folders: [] })
     await vi.advanceTimersByTimeAsync(0)
-    expect(events.latestStatusMessage).toBe('new work')
+    expect(status.modelDownload).toEqual(download)
+    expect(status.modelState).toBe('failed')
+    expect(status.snapshot?.folders).toEqual([])
+    expect(status.loading).toBe(false)
+  })
+
+  it('updates readiness when loading completes without requiring a reconnect', () => {
+    const events = useEventsStore()
+    const status = useStatusStore()
+    status.modelState = 'loading'
+    events.connect()
+    FakeWebSocket.instances[0].receive({ event: 'model_state_changed', data: { model_state: 'ready' } })
+    expect(status.modelState).toBe('ready')
   })
 
   it('reports a failed status refresh and recovers on the next connection', async () => {
@@ -186,7 +204,7 @@ describe('useEventsStore', () => {
     FakeWebSocket.instances[1].open()
     await vi.advanceTimersByTimeAsync(0)
     expect(status.error).toBeNull()
-    expect(events.modelLoadFailed).toBe(true)
+    expect(status.modelState).toBe('failed')
   })
 
   it('discards an old connection snapshot and stops reconnecting on disposal', async () => {

@@ -319,6 +319,18 @@ class TestStatusRoute(unittest.TestCase):
                 resp = client.get("/status")
             self.assertEqual(resp.status_code, 401)
 
+    def test_status_restores_model_download_progress(self):
+        progress = {"state": "downloading", "downloaded_bytes": 50, "total_bytes": 100}
+        with (
+            _SqliteFixture() as db,
+            patch(f'{ROUTES}.get_model_state', return_value='loading'),
+            patch(f'{ROUTES}.get_download_progress', return_value=progress),
+        ):
+            for client in db.client():
+                resp = client.get("/status", headers=HEADERS)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["model_download"], progress)
+
 
 class TestBrowseRoute(unittest.TestCase):
     def _seed(self, db):

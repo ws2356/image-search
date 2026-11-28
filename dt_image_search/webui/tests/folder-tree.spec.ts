@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import FolderTree from '../src/components/FolderTree.vue'
 import { useFoldersStore } from '../src/stores/folders'
 import type { FolderDto } from '../src/api/types'
+import { ElMessage } from 'element-plus'
 
 vi.mock('../src/api/client', () => ({
   api: { browse: vi.fn(), deleteFolder: vi.fn(), listFolders: vi.fn() },
@@ -78,6 +79,7 @@ describe('FolderTree directories', () => {
   })
 
   afterEach(() => {
+    ElMessage.closeAll()
     wrapper?.unmount()
     document.body.innerHTML = ''
   })
@@ -181,7 +183,8 @@ describe('FolderTree directories', () => {
     renderTree()
     await row('/photos/').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.el-alert').text()).toContain('无法读取 /photos/')
+    expect(document.querySelector('.el-message--error')?.textContent).toContain('无法读取 /photos/')
+    expect(wrapper.find('.el-alert').exists()).toBe(false)
     await row('/photos/').trigger('click')
     await flushPromises()
     expect(row('/photos/2026/').exists()).toBe(true)

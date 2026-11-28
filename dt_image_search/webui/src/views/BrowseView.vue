@@ -15,6 +15,7 @@ import FolderTree from '../components/FolderTree.vue'
 import ImageGrid from '../components/ImageGrid.vue'
 import AddFolderButton from '../components/AddFolderButton.vue'
 import { focusRegion, hasOpenOverlay, isComposing, isMac } from '../keyboard'
+import { useErrorToast } from '../composables/useErrorToast'
 
 const router = useRouter()
 const folderStore = useFoldersStore()
@@ -27,6 +28,7 @@ const subfolders = ref<FolderDto[]>([])
 const files = ref<FileDto[]>([])
 const loadingFiles = ref(false)
 const browseError = ref<string | null>(null)
+useErrorToast(browseError)
 const folderTree = ref<InstanceType<typeof FolderTree> | null>(null)
 const grid = ref<InstanceType<typeof ImageGrid> | null>(null)
 const browseView = ref<HTMLElement | null>(null)
@@ -89,6 +91,7 @@ async function refresh() {
 }
 
 async function refreshAll() {
+  browseError.value = null
   try {
     await folderStore.load()
     folderTree.value?.refresh()
@@ -185,7 +188,6 @@ const rootLabel = computed(() => {
       />
     </el-aside>
     <el-main class="files-main" v-loading="loadingFiles" tabindex="-1" data-focus-region aria-label="目录内容">
-      <el-alert v-if="browseError" :title="browseError" type="error" :closable="false" />
       <el-empty v-if="!selectedFolder" description="选择左侧文件夹浏览图片" />
       <template v-else>
         <el-button :disabled="!canGoUp" @click="goUp">

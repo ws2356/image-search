@@ -9,6 +9,7 @@ import type { FolderDto } from '../api/types'
 import { hasShellApi, shellApi } from '../shell/bridge'
 import MiddleEllipsis from './MiddleEllipsis.vue'
 import { isComposing } from '../keyboard'
+import { useErrorToast } from '../composables/useErrorToast'
 
 const props = defineProps<{ selectedFolderId?: string; selectedPath?: string }>()
 const store = useFoldersStore()
@@ -18,6 +19,7 @@ const { roots, expandedKeys, currentKey, expand, collapse, children } = useFolde
 )
 const generation = ref(0)
 const loadError = ref<string | null>(null)
+useErrorToast(loadError)
 const tree = ref<TreeInstance>()
 
 function onFocus(event: FocusEvent) {
@@ -72,6 +74,7 @@ const loadNode: LoadFunction = async (node, resolve, reject) => {
   }
   const directory = node.data as DirectoryNode
   const requestGeneration = generation.value
+  loadError.value = null
   try {
     const nodes = await children(directory)
     resolve(nodes)
@@ -149,7 +152,6 @@ function updatedTime(value?: string | null): string {
 </script>
 
 <template>
-  <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
   <el-tree
     ref="tree"
     :key="generation"

@@ -1,21 +1,36 @@
 <script setup lang="ts">
-// App shell: top navigation + global status banner + routed view.
+// App shell: top navigation, transient errors and routed content.
 // Live events connect once here.
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useEventsStore } from './stores/events'
 import { useViewerStore } from './stores/viewer'
-import StatusBanner from './components/StatusBanner.vue'
+import { useStatusStore } from './stores/status'
+import { showErrorToast, useErrorToast } from './composables/useErrorToast'
 import ShortcutHint from './components/ShortcutHint.vue'
 import { focusRegion, hasOpenOverlay, isComposing, isMac, isPrimaryKey, primaryShortcut } from './keyboard'
 import { hasShellApi } from './shell/bridge'
 
 const events = useEventsStore()
+const status = useStatusStore()
 const route = useRoute()
 const router = useRouter()
 const viewer = useViewerStore()
 const activePage = computed(() => route.path.startsWith('/viewer/') ? viewer.sourcePath : route.path)
 const showShortcuts = ref(false)
+
+useErrorToast(() => status.error)
+useErrorToast(() => status.modelDownload?.state === 'failed'
+  ? '模型下载失败，请检查网络连接后重启应用重试'
+  : null)
+useErrorToast(() => status.modelState === 'failed'
+  ? '模型加载失败，索引与搜索暂不可用。请在设置中检查模型状态并重启应用重试。'
+  : null)
+const stopErrorEvents = events.onEvent((event, data) => {
+  if (event === 'status_message' && data.level === 'error' && data.message) {
+    showErrorToast(String(data.message))
+  }
+})
 
 async function goTo(path: string, selectSearch = false) {
   await router.push(path)
@@ -102,6 +117,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopErrorEvents()
   events.disconnect()
   window.removeEventListener('keydown', onKeydown)
 })
@@ -149,9 +165,8 @@ onUnmounted(() => {
         快捷键 <ShortcutHint :keys="primaryShortcut('/')" />
       </el-button>
     </el-header>
-    <StatusBanner />
     <el-container class="app-container">
-      <el-main>
+      <el-main class="app-main">
         <router-view v-slot="{ Component }">
           <KeepAlive include="BrowseView,SearchView">
             <component :is="Component" />
@@ -195,6 +210,10 @@ onUnmounted(() => {
   height: auto;
   min-height: var(--dts-layout-header-height);
   padding: var(--dts-space-s) var(--dts-space-l);
+}
+
+.app-main {
+  padding: 0;
 }
 
 .app-brand {

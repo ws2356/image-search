@@ -67,7 +67,10 @@ class TestEventBridge(unittest.TestCase):
         bus_module.default_bus._subscribers = self._orig
 
     def test_event_names_pinned(self):
-        self.assertEqual(EVENT_NAMES, ("status_message", "fs_changed", "folder_deleted_from_ui", "model_load_failed"))
+        self.assertEqual(EVENT_NAMES, (
+            "status_message", "fs_changed", "folder_deleted_from_ui", "model_load_failed",
+            "model_download_progress", "model_state_changed",
+        ))
 
     def test_publishes_forwarded_with_envelope(self):
         from dt_image_search.tools.dts_event_bus import default_bus
@@ -87,6 +90,19 @@ class TestEventBridge(unittest.TestCase):
         default_bus.publish("is.network.ip_changed", old_ips=[], new_ips=[])
 
         self.assertEqual(broker.payloads, [])
+
+    def test_model_progress_and_error_severity_reach_web_clients(self):
+        from dt_image_search.tools.dts_event_bus import default_bus
+        broker = RecordingBroker()
+        disposable = attach_event_bridge(broker)
+        self.addCleanup(disposable.dispose)
+        progress = {"state": "downloading", "downloaded_bytes": 50, "total_bytes": 100}
+        default_bus.publish("model_download_progress", **progress)
+        default_bus.publish("status_message", message="Download failed", level="error")
+        self.assertEqual(broker.payloads, [
+            {"event": "model_download_progress", "data": progress},
+            {"event": "status_message", "data": {"message": "Download failed", "level": "error"}},
+        ])
 
     def test_dispose_stops_forwarding(self):
         from dt_image_search.tools.dts_event_bus import default_bus

@@ -26,12 +26,12 @@ export const useSearchStore = defineStore('search', () => {
       if (my !== seq) return // superseded by a newer query
       results.value = resp.results
       resultsQuery.value = q
-      status.modelState = 'ready'
+      status.updateModelState('ready')
     } catch (e) {
       if (my !== seq) return
       if (e instanceof ModelNotReady) {
         // Show a hint, not a fake "no results" page.
-        status.modelState = e.modelState
+        status.updateModelState(e.modelState)
       } else {
         error.value = '搜索失败，请重试'
       }

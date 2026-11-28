@@ -133,7 +133,7 @@ class IndexWorker:
                         ),
                     )
                     update_folder_status(conn, folder_id, 3)
-                    status_messenger.show(f"Indexing partially failed: {self.folder.path}")
+                    status_messenger.show(f"部分图片索引失败：{self.folder.path}", level="error")
         finally:
             # Always remove worker from list when done, even if an exception occurred
             with _workers_lock:

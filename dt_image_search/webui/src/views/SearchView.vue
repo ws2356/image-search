@@ -6,8 +6,10 @@ import { useRouter } from 'vue-router'
 import ImageGrid from '../components/ImageGrid.vue'
 import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { hasOpenOverlay, isComposing } from '../keyboard'
+import { useErrorToast } from '../composables/useErrorToast'
 
 const store = useSearchStore()
+useErrorToast(() => store.error)
 const viewer = useViewerStore()
 const router = useRouter()
 const searchInput = ref<{ focus: () => void } | null>(null)
@@ -82,23 +84,9 @@ function open(id: string) {
       aria-label="搜索结果"
     >
       <p v-if="store.searching" role="status">正在搜索…</p>
-      <el-alert v-if="store.error" :title="store.error" type="error" :closable="false" />
-      <el-alert
-        v-if="store.modelState === 'loading'"
-        class="state-alert"
-        type="info"
-        :closable="false"
-        title="模型加载中"
-        description="本地模型正在加载,搜索暂不可用,稍候再试。"
-      />
-      <el-alert
-        v-else-if="store.modelState === 'failed'"
-        class="state-alert"
-        type="error"
-        :closable="false"
-        title="模型加载失败"
-        description="本地模型加载失败,请重启应用或检查模型缓存。"
-      />
+      <el-empty v-if="store.modelState" description="搜索暂不可用，请到设置查看模型状态">
+        <el-button @click="router.push('/settings')">查看模型状态</el-button>
+      </el-empty>
 
       <ImageGrid v-else-if="hasResults" ref="grid" :items="store.results" show-score @open="open" />
       <el-empty v-else-if="!store.searching && !store.error" :description="store.query.trim() ? '没有找到匹配的图片，请调整描述' : '输入关键词在本地文件夹中搜索图片'" />
