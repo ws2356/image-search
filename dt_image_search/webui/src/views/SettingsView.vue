@@ -111,6 +111,10 @@ onMounted(() => {
   justify-content: space-between;
 }
 
+.settings-header h2 {
+  margin-block: 0;
+}
+
 .card {
   border: var(--dts-border-width) solid var(--dts-color-border);
   border-radius: var(--dts-radius-m);
