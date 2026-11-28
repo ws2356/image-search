@@ -9,6 +9,9 @@ import time
 from pathlib import Path
 
 from dt_image_search.tools.process_env import setup_process_env
+
+setup_process_env()
+
 from pc_common.telemetry.desktop_telemetry import init_desktop_telemetry
 
 _WEBUI_DIST = Path(__file__).resolve().parent.parent / "webui" / "dist"
@@ -26,8 +29,6 @@ def run_server(
     port: int = 0,
 ) -> None:
     """Run on loopback, letting the OS choose a free port when port is zero."""
-    setup_process_env()
-
     # The server runs the pipeline the user actually diagnoses (model
     # download, indexing), so it owns the local log file. debug_mode is
     # pinned True on purpose: sys.stdout must survive because the shell

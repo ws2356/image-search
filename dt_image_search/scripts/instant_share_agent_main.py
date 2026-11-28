@@ -28,6 +28,10 @@ import traceback
 import uuid
 from pathlib import Path
 
+from dt_image_search.tools.process_env import setup_process_env
+
+setup_process_env()
+
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QCoreApplication, QTimer
 

@@ -6,6 +6,10 @@ import queue
 import sys
 import threading
 
+from dt_image_search.tools.process_env import setup_process_env
+
+setup_process_env()
+
 from dt_image_search.shell.pywebview_api import ShellApi
 from dt_image_search.shell.server_process import ServerProcess
 from dt_image_search.shell.single_instance import acquire_instance_lock, release_instance_lock

@@ -75,6 +75,8 @@ unit_and_functional_tests=(
   tests/unit/test_android_aoa_poc_summary_cli.py
   tests/unit/test_android_aoa_poc_gate_cli.py
   tests/unit/test_feature_flags.py
+  tests/unit/test_process_env.py
+  tests/unit/test_telemetry_log_filter.py
   tests/unit/test_pil_image_support.py
   tests/unit/test_fs_image_list_model.py
   tests/unit/test_thumbnail_job.py

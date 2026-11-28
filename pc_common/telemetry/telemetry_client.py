@@ -16,12 +16,12 @@ import threading
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
-from urllib.parse import urlparse
 
 # Ensure nuitka include this module which would otherwise be loaded dynamically
 import opentelemetry.context.contextvars_context
 
 from opentelemetry import trace, metrics
+from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY, get_value
 from opentelemetry.propagate import extract
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -35,9 +35,15 @@ from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader, Cons
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from pc_common.telemetry.otlp_settings import EXPORT_BATCH_SIZE, EXPORT_QUEUE_SIZE, EXPORT_TIMEOUT_SECONDS, LOGS_UPLOAD_ENDPOINT, METRICS_UPLOAD_ENDPOINT, TELEMETRY_UPLOAD_HOST, TRACES_UPLOAD_ENDPOINT
+from pc_common.telemetry.otlp_settings import (
+    EXPORT_BATCH_SIZE,
+    EXPORT_QUEUE_SIZE,
+    EXPORT_TIMEOUT_SECONDS,
+    LOGS_UPLOAD_ENDPOINT,
+    METRICS_UPLOAD_ENDPOINT,
+    TRACES_UPLOAD_ENDPOINT,
+)
 
-_telemetry_upload_host = TELEMETRY_UPLOAD_HOST
 _metrics_upload_endpoint = METRICS_UPLOAD_ENDPOINT
 _traces_upload_endpoint = TRACES_UPLOAD_ENDPOINT
 _logs_upload_endpoint = LOGS_UPLOAD_ENDPOINT
@@ -103,7 +109,11 @@ def _initialize(
                     ObservableUpDownCounter: AggregationTemporality.CUMULATIVE,
                     ObservableGauge: AggregationTemporality.CUMULATIVE,
                 }
-    _metric_exporter = OTLPMetricExporter(endpoint=_metrics_upload_endpoint, preferred_temporality=temporality, timeout=EXPORT_TIMEOUT_SECONDS)
+    _metric_exporter = OTLPMetricExporter(
+        endpoint=_metrics_upload_endpoint,
+        preferred_temporality=temporality,
+        timeout=EXPORT_TIMEOUT_SECONDS,
+    )
     _metric_readers = [PeriodicExportingMetricReader(_metric_exporter, export_interval_millis=60_000)]
     if sys.stdout is not None and sys.stderr is not None:
         _metric_exporter2 = ConsoleMetricExporter(preferred_temporality=temporality)
@@ -125,7 +135,10 @@ def _initialize(
             sampler=ParentBased(root=TraceIdRatioBased(root_trace_sample_rate)),
         )
     )
-    _trace_exporter = OTLPSpanExporter(endpoint=_traces_upload_endpoint, timeout=EXPORT_TIMEOUT_SECONDS)
+    _trace_exporter = OTLPSpanExporter(
+        endpoint=_traces_upload_endpoint,
+        timeout=EXPORT_TIMEOUT_SECONDS,
+    )
     trace.get_tracer_provider().add_span_processor(BatchSpanProcessor(_trace_exporter, schedule_delay_millis=60_000, max_export_batch_size=_BATCH_SIZE, max_queue_size=_QUEUE_SIZE))
     if sys.stdout is not None and sys.stderr is not None:
         trace.get_tracer_provider().add_span_processor(BatchSpanProcessor(ConsoleSpanExporter(), schedule_delay_millis=60_000, max_export_batch_size=_BATCH_SIZE, max_queue_size=_QUEUE_SIZE))
@@ -133,7 +146,10 @@ def _initialize(
 
     # === LOGGING SETUP ===
     _logger_provider = LoggerProvider(resource=_resource)
-    _log_exporter = OTLPLogExporter(endpoint=_logs_upload_endpoint, timeout=EXPORT_TIMEOUT_SECONDS)
+    _log_exporter = OTLPLogExporter(
+        endpoint=_logs_upload_endpoint,
+        timeout=EXPORT_TIMEOUT_SECONDS,
+    )
     _logger_provider.add_log_record_processor(BatchLogRecordProcessor(_log_exporter, schedule_delay_millis=60_000, max_export_batch_size=_BATCH_SIZE, max_queue_size=_QUEUE_SIZE))
     # otel_logger = _logger_provider.get_logger(service_name)
 
@@ -244,23 +260,13 @@ search_counter = _LazyCounter("search")
 error_counter = _LazyCounter("errors")
 
 
-# Temporary workaround to fix log loop: otel log handler -> upload via urllib3 -> urllib3 internal log -> otel log handler
 class OtelLogFilter(logging.Filter):
-    def __init__(self):
-        super().__init__()
-        # parse _telemetry_upload_host extracting host
-        self.telemetry_host = urlparse(_telemetry_upload_host).hostname
+    """Keep SDK diagnostics and export-time logs out of the upload queue."""
 
     def filter(self, record):
-        if record.module != 'connectionpool':
-            return True
-        # Iterate values of record.args tuple
-        if not isinstance(record.args, tuple):
-            return True
-        for arg in record.args:
-            if arg == self.telemetry_host:
-                return False
-        return True
+        if record.name == "opentelemetry" or record.name.startswith("opentelemetry."):
+            return False
+        return not get_value(_SUPPRESS_INSTRUMENTATION_KEY)
 
 
 class OtelContextFilter(logging.Filter):
@@ -361,8 +367,8 @@ def log(
             handlers = list(_log_handlers)
             if os.getenv('IS_TESTING', 'false') != 'true':
                 logging_handler = LoggingHandler(level=level, logger_provider=_logger_provider)
-                logging_handler.addFilter(OtelAttributeSanitizerFilter())
                 logging_handler.addFilter(OtelLogFilter())
+                logging_handler.addFilter(OtelAttributeSanitizerFilter())
                 logging_handler.addFilter(OtelContextFilter())
                 handlers.insert(0, logging_handler)
             logging.basicConfig(level=level, handlers=handlers)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import json
 import socket
+import ssl
 import threading
 import time
 from dataclasses import dataclass
@@ -139,6 +140,10 @@ class _FeatureFlagStore:
 def _fetch_feature_flags_payload() -> dict:
     body: bytes | None = None
     last_error: RuntimeError | None = None
+    try:
+        ssl_context = ssl.create_default_context()
+    except OSError as exc:
+        raise RuntimeError(f"Feature flag TLS setup failed: {exc}") from exc
 
     for attempt in range(1, _FEATURE_FLAGS_MAX_RETRIES + 2):
         request = Request(
@@ -147,7 +152,11 @@ def _fetch_feature_flags_payload() -> dict:
             method="GET",
         )
         try:
-            with urlopen(request, timeout=_FEATURE_FLAGS_TIMEOUT_SECONDS) as response:
+            with urlopen(
+                request,
+                timeout=_FEATURE_FLAGS_TIMEOUT_SECONDS,
+                context=ssl_context,
+            ) as response:
                 status_code = getattr(response, "status", None)
                 if status_code is not None and status_code != 200:
                     raise RuntimeError(f"Feature flag request failed with HTTP {status_code}.")

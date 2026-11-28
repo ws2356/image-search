@@ -1,4 +1,5 @@
 import os
+import ssl
 import sys
 import tempfile
 import unittest
@@ -345,6 +346,20 @@ class TestFeatureFlags(unittest.TestCase):
             store.version_flag(),
             feature_flags.DesktopVersionFlag(min_version="2.3.4", required=True),
         )
+
+    def test_fetch_feature_flags_uses_a_verified_default_context(self):
+        success_response = _FakeResponse(b'{"mobile_folder": {"enabled": true}}')
+        with patch.object(feature_flags, "urlopen", return_value=success_response) as urlopen_mock:
+            feature_flags._fetch_feature_flags_payload()
+
+        ssl_context = urlopen_mock.call_args.kwargs["context"]
+        self.assertTrue(ssl_context.check_hostname)
+        self.assertEqual(ssl_context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_fetch_feature_flags_reports_an_invalid_ca_bundle(self):
+        with patch.object(feature_flags.ssl, "create_default_context", side_effect=OSError("invalid CA bundle")):
+            with self.assertRaisesRegex(RuntimeError, "Feature flag TLS setup failed"):
+                feature_flags._fetch_feature_flags_payload()
 
     def test_fetch_feature_flags_retries_temporary_url_errors(self):
         success_response = _FakeResponse(b'{"mobile_folder": {"enabled": true}}')
