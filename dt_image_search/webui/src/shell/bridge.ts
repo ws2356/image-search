@@ -6,6 +6,7 @@ export interface ShellApi {
   pick_folder(): Promise<string | null>
   reveal(path: string): Promise<void>
   open_folder(path: string): Promise<void>
+  open_logs_folder?(): Promise<void>
 }
 
 declare global {

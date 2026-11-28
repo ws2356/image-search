@@ -1,11 +1,28 @@
 <script setup lang="ts">
 // Settings/status page: model state + per-folder index status summary.
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { showErrorToast } from '../composables/useErrorToast'
+import { hasShellApi, shellApi } from '../shell/bridge'
 import { useStatusStore } from '../stores/status'
 
 const statusStore = useStatusStore()
 const { snapshot: status, loading, modelDownload } = storeToRefs(statusStore)
+const openingLogs = ref(false)
+const canOpenLogs = computed(() => hasShellApi() && !!shellApi()?.open_logs_folder)
+
+async function openLogsFolder(): Promise<void> {
+  const nativeApi = shellApi()
+  if (!nativeApi?.open_logs_folder || openingLogs.value) return
+  openingLogs.value = true
+  try {
+    await nativeApi.open_logs_folder()
+  } catch {
+    showErrorToast('打开日志文件夹失败，请稍后重试。')
+  } finally {
+    openingLogs.value = false
+  }
+}
 
 const MODEL_STATE_META: Record<string, { label: string; type: 'success' | 'warning' | 'danger' }> = {
   ready: { label: '就绪', type: 'success' },
@@ -93,6 +110,14 @@ onMounted(() => {
         <el-empty v-else description="还没有注册文件夹" />
       </section>
     </template>
+
+    <section class="card">
+      <h3>日志</h3>
+      <el-button :disabled="!canOpenLogs" :loading="openingLogs" @click="openLogsFolder">
+        打开日志文件夹
+      </el-button>
+      <p v-if="!canOpenLogs">请使用最新的桌面应用打开日志文件夹。</p>
+    </section>
   </div>
 </template>
 

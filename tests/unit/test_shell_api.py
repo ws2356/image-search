@@ -4,11 +4,13 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import webview
 
 from dt_image_search.shell.pywebview_api import ShellApi
+from pc_common.model.dts_fs import get_app_private_name
 
 
 class TestPickFolder(unittest.TestCase):
@@ -69,6 +71,29 @@ class TestReveal(unittest.TestCase):
                  patch('dt_image_search.shell.pywebview_api.subprocess.run') as mock_run:
                 api.open_folder("/photos/trip/")
             mock_run.assert_called_once_with(command, check=False)
+
+
+class TestOpenLogsFolder(unittest.TestCase):
+    def test_opens_current_app_logs_and_creates_missing_directory(self):
+        api = ShellApi(window_provider=lambda: None)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            app_data = Path(temp_dir) / "App Data"
+            log_directory = app_data / "logs"
+            cache_key = f"BM_DATA_PATH_{get_app_private_name()}"
+            for platform, command in [
+                ("darwin", "open"),
+                ("win32", "explorer"),
+                ("linux", "xdg-open"),
+            ]:
+                with self.subTest(platform=platform), \
+                     patch.dict(os.environ, {cache_key: str(app_data)}), \
+                     patch('dt_image_search.shell.pywebview_api.sys.platform', platform), \
+                     patch('dt_image_search.shell.pywebview_api.subprocess.run') as mock_run:
+                    api.open_logs_folder()
+                self.assertTrue(log_directory.is_dir())
+                mock_run.assert_called_once_with(
+                    [command, str(log_directory)], check=False
+                )
 
 
 class TestSingleInstanceLock(unittest.TestCase):

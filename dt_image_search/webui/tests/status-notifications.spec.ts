@@ -12,6 +12,7 @@ import SearchView from '../src/views/SearchView.vue'
 import { useStatusStore } from '../src/stores/status'
 import { useSearchStore } from '../src/stores/search'
 import type { ModelDownloadStatus } from '../src/api/types'
+import type { ShellApi } from '../src/shell/bridge'
 
 vi.mock('../src/api/client', async (original) => {
   const module = await original<typeof import('../src/api/client')>()
@@ -67,8 +68,66 @@ afterEach(() => {
   wrapper?.unmount()
   disposePinia(pinia)
   vi.unstubAllGlobals()
+  delete window.pywebview
+  window.dispatchEvent(new Event('pywebviewready'))
   sessionStorage.clear()
   document.body.innerHTML = ''
+})
+
+describe('settings log folder', () => {
+  function logFolderButton() {
+    return wrapper!.findAll('button').find((button) => button.text() === '打开日志文件夹')!
+  }
+
+  function injectNativeApi(openLogsFolder?: ShellApi['open_logs_folder']) {
+    window.pywebview = {
+      api: {
+        pick_folder: vi.fn(),
+        reveal: vi.fn(),
+        open_folder: vi.fn(),
+        open_logs_folder: openLogsFolder,
+      },
+    }
+    window.dispatchEvent(new Event('pywebviewready'))
+  }
+
+  it('disables the native action in a browser', async () => {
+    await render('/settings')
+    expect(logFolderButton().attributes('disabled')).toBeDefined()
+  })
+
+  it('disables the action in a shell without log folder support', async () => {
+    injectNativeApi()
+    await render('/settings')
+    expect(logFolderButton().attributes('disabled')).toBeDefined()
+  })
+
+  it('enables the action after native injection even when the status server is offline', async () => {
+    vi.mocked(api.getStatus).mockRejectedValue(new Error('offline'))
+    await render('/settings')
+    const openLogsFolder = vi.fn().mockResolvedValue(undefined)
+    injectNativeApi(openLogsFolder)
+    await flushPromises()
+    expect(logFolderButton().attributes('disabled')).toBeUndefined()
+    await logFolderButton().trigger('click')
+    await flushPromises()
+    expect(openLogsFolder).toHaveBeenCalledOnce()
+  })
+
+  it('shows native failures in a toast and allows retrying', async () => {
+    const openLogsFolder = vi.fn().mockRejectedValueOnce(new Error('permission denied'))
+      .mockResolvedValue(undefined)
+    injectNativeApi(openLogsFolder)
+    await render('/settings')
+    await logFolderButton().trigger('click')
+    await flushPromises()
+    expect(errorToasts()).toHaveLength(1)
+    expect(errorToasts()[0].textContent).toContain('打开日志文件夹失败')
+    expect(logFolderButton().attributes('disabled')).toBeUndefined()
+    await logFolderButton().trigger('click')
+    await flushPromises()
+    expect(openLogsFolder).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('status presentation', () => {

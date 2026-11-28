@@ -96,7 +96,7 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     showShortcuts.value = true
   } else if (hasShellApi()) {
-    if (!event.shiftKey && ['1', '2', ','].includes(key)) {
+    if (!event.shiftKey && ['1', '2', '3'].includes(key)) {
       event.preventDefault()
       void goTo(key === '1' ? '/' : key === '2' ? '/search' : '/settings')
     } else if (event.shiftKey && key === 'o') {
@@ -186,7 +186,7 @@ onUnmounted(() => {
         <div><dt>目录上一级</dt><dd><ShortcutHint :keys="isMac ? '⌘ ↑' : 'Alt ↑'" /></dd></div>
         <div><dt>目录操作菜单</dt><dd><ShortcutHint keys="Shift F10" /></dd></div>
         <template v-if="hasShellApi()">
-          <div><dt>浏览／搜索／设置</dt><dd><ShortcutHint :keys="primaryShortcut('1 / 2 / ,')" /></dd></div>
+          <div><dt>浏览／搜索／设置</dt><dd><ShortcutHint :keys="primaryShortcut('1 / 2 / 3')" /></dd></div>
           <div><dt>添加文件夹</dt><dd><ShortcutHint :keys="primaryShortcut('Shift O')" /></dd></div>
           <div><dt>刷新当前内容</dt><dd><ShortcutHint :keys="isMac ? '⌘ R' : 'Ctrl R / F5'" /></dd></div>
           <div><dt>大图在文件管理器中显示</dt><dd><ShortcutHint :keys="primaryShortcut('Shift R')" /></dd></div>

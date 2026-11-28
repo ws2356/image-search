@@ -7,6 +7,8 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Callable
 
+from pc_common.model.dts_fs import get_app_data_path
+
 if TYPE_CHECKING:
     from webview import Window
 
@@ -41,3 +43,9 @@ class ShellApi:
             subprocess.run(["explorer", folder_path], check=False)
         else:
             subprocess.run(["xdg-open", folder_path], check=False)
+
+    def open_logs_folder(self) -> None:
+        """Open this app's log directory in the system file manager."""
+        log_directory = get_app_data_path() / "logs"
+        log_directory.mkdir(parents=True, exist_ok=True)
+        self.open_folder(str(log_directory))

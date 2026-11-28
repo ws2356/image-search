@@ -123,6 +123,13 @@ index. Removal requires confirmation and preserves the original files.
 Opening directories uses the native `open_folder` bridge, so an existing dev
 app must be rebuilt once to expose that method; subsequent UI edits hot reload.
 
+Settings includes a 日志 card with 打开日志文件夹. It opens the current app's
+`logs` directory in the system file manager using the same app data resolver as
+file logging, including dev/release paths. This remains available if the index
+server is offline. The button requires the native `open_logs_folder` bridge;
+rebuild an existing desktop app to expose it. Browsers and older shells show
+the button disabled.
+
 `composables/useFolderTree.ts` keeps expansion and selection local to the page;
 directory keys combine the registered root id and full directory path.
 `GET /browse` enumerates immediate filesystem directories inside that root and
