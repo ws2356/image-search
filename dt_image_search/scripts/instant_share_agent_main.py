@@ -1,41 +1,29 @@
-"""Start the PC-side instant share runtime with GUI mini window support.
+"""Start SnapGet as a background receiver with pywebview and the shared Vue UI.
 
-Launches the mDNS advertised service daemon, bootstrap HTTP server, and
-Qt-based mini window factory for manual end-to-end testing. When a mobile
-device sends a bootstrap POST, the mini window pops up showing the
-trust/transfer/delivery lifecycle.
-
-Usage:
-    uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main [--downloads-dir DIR]
-
-The script runs until the window is closed or Ctrl+C is pressed. Requires
-PySide6 (Qt) — uses the same QApplication as the main AuSearch app.
-
-For headless testing without GUI, use `instant_share_agent_main.py`.
+Author: Codex (GPT-5)
+Updated: 2026-11-30
 """
-
 from __future__ import annotations
 
 import argparse
 import faulthandler
-import logging
 import os
 import signal
 import sys
 import threading
 import time
 import traceback
-import uuid
 from pathlib import Path
 
 from dt_image_search.tools.process_env import setup_process_env
 
 setup_process_env()
 
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QCoreApplication, QTimer
-
-from pc_common.build_flavor import get_build_type
+from instant_sharing.activation_policy import hide_dock_icon
+from pc_common.build_flavor import clear_desktop_app_cache
+from instant_sharing.webview_window import WebviewWindow, WindowApi, frontend_url, native_gui
+from dt_image_search.shell.single_instance import acquire_instance_lock, release_instance_lock
+from pc_common.model.dts_fs import get_app_data_path
 from instant_sharing import InstantShareRuntime
 from instant_sharing.mdns import INSTANT_SHARE_MDNS_SERVICE_TYPE
 from instant_sharing.mini_window_factory import InstantShareMiniWindowFactory
@@ -52,7 +40,7 @@ _WHERE = "instant_share.agent_main"
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Start the PC-side Snap Get runtime with GUI for manual testing."
+        description="Start SnapGet's background receiver and native WebUI windows."
     )
     parser.add_argument(
         "--downloads-dir",
@@ -69,27 +57,15 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--force-enable",
         action="store_true",
-        help="Bypass the feature flag check and start the runtime regardless.",
+        help="Compatibility flag; the standalone SnapGet receiver is always enabled.",
     )
     parser.add_argument(
         "--log-level",
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
-        help="Logging verbosity. Defaults to INFO.",
+        help="Compatibility flag; logging uses the desktop telemetry configuration.",
     )
     return parser.parse_args()
-
-
-def hide_dock_icon():
-    """动态隐藏当前进程在 macOS Dock 栏的图标"""
-    if sys.platform == "darwin":
-        # 导入 macOS 原生 Cocoa 框架
-        from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
-
-        # 获取当前运行的 App 实例
-        ns_app = NSApplication.sharedApplication()
-        # 设置激活策略为 Accessory（在 Dock 和菜单栏中隐藏，但仍可接收事件）
-        ns_app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
 
 
 def _install_crash_hooks() -> None:
@@ -188,117 +164,102 @@ class _AgentHeartbeat:
 
 
 def main() -> int:
+    """Run the native GUI loop on the main thread and receivers on a worker."""
+    import webview
 
     args = _parse_args()
-
-    app_name = "SnapGet-dev" if get_build_type() == "dev" else "SnapGet"
-    QCoreApplication.setOrganizationName("net.boldman")
-    QCoreApplication.setApplicationName(app_name)
-
-    # Telemetry is entry-point-wired: the launch agent passes its own values so
-    # telemetry_client carries no app-storage dependencies. Resolve paths after
-    # the app identity is fixed so QStandardPaths is stable.
+    if not getattr(sys, "frozen", False):
+        os.environ.setdefault("DTIS_DESKTOP_APP", "snap_get")
+        clear_desktop_app_cache()
+    url = frontend_url()
     init_desktop_telemetry(service_name="snapget_pc")
-
-    app = QApplication(sys.argv)
-    app.setOrganizationDomain("net.boldman")
-    app.setApplicationName(app_name)
-    app.setQuitOnLastWindowClosed(False)
-
     _install_crash_hooks()
     _log_agent_startup(args)
+    lock_handle = acquire_instance_lock(str(get_app_data_path() / "snapget_instance.lock"))
+    if lock_handle is None:
+        log("info", message="SnapGet is already running", where=_WHERE)
+        return 0
 
-    # 1. 在初始化 GUI 之后，戴上“隐形斗篷”
-    hide_dock_icon()
+    stopped = threading.Event()
+    exit_code = 0
+    host_view = WebviewWindow("SnapGet")
+    worker: threading.Thread | None = None
 
-    mini_window_factory = InstantShareMiniWindowFactory()
-    mini_window_factory.start()
-    log("info", message="MiniWindowFactory started", where=f"{_WHERE}.main")
-
-    heartbeat = _AgentHeartbeat()
-    runtime = InstantShareRuntime(
-        is_enabled=lambda: True,
-        image_delivery_mode=args.image_delivery_mode,
-        downloads_dir=args.downloads_dir,
-        auto_receive=True,
-        pin_display_callback=mini_window_factory.show_pin,
-        heartbeat=heartbeat,
-    )
-    heartbeat.attach(runtime)
-
-    started = runtime.start()
-    if not started:
-        log(
-            "error",
-            error_type="agent.start_failed",
-            message="Failed to start instant-share runtime; agent will exit (launchd will restart it)",
-            where=f"{_WHERE}.main",
+    def run_receiver() -> None:
+        nonlocal exit_code
+        runtime = None
+        qr_factory = None
+        receive_factory = InstantShareMiniWindowFactory(
+            abort_session=lambda sid: runtime.abort_session(sid),
         )
-        flush_telemetry_for_fatal()
-        mini_window_factory.stop()
-        return 1
-
-    qr_window_factory = QRTriggerMiniWindowFactory(
-        runtime.qr_trigger_handler,
-        device_id=runtime.device_id,
-        pc_port=runtime.http_server.port,
-        pc_tls_port=runtime.tls_server.port,
-    )
-    qr_window_factory.start()
-    log("info", message="QRTriggerMiniWindowFactory started", where=f"{_WHERE}.main")
-
-    log(
-        "info",
-        message="instant-share runtime ready",
-        where=f"{_WHERE}.main",
-        attributes={
-            "instant_share.mdns_advertising": runtime.mdns_advertiser.is_advertising,
-            "instant_share.http_port": runtime.http_server.port,
-            "instant_share.tls_port": runtime.tls_server.port,
-        },
-    )
-
-    stop_requested = False
-
-    def _handle_signal(signum: int, frame: object) -> None:
-        nonlocal stop_requested
-        stop_requested = True
         try:
-            signal_name = signal.Signals(signum).name
-        except ValueError:
-            signal_name = str(signum)
-        log(
-            "info",
-            message="agent stop signal received",
-            where=f"{_WHERE}._handle_signal",
-            attributes={"instant_share.signal": signal_name},
-        )
-        app.quit()
+            hide_dock_icon()
+            receive_factory.start()
+            heartbeat = _AgentHeartbeat()
+            runtime = InstantShareRuntime(
+                is_enabled=lambda: True,
+                image_delivery_mode=args.image_delivery_mode,
+                downloads_dir=args.downloads_dir,
+                auto_receive=True,
+                pin_display_callback=receive_factory.show_pin,
+                heartbeat=heartbeat,
+            )
+            heartbeat.attach(runtime)
+            if not runtime.start():
+                raise RuntimeError("Failed to start SnapGet receiver")
+            qr_factory = QRTriggerMiniWindowFactory(
+                runtime.qr_trigger_handler, device_id=runtime.device_id,
+                pc_port=runtime.http_server.port, pc_tls_port=runtime.tls_server.port,
+            )
+            qr_factory.start()
+            log("info", message="SnapGet receiver ready", where=_WHERE, attributes={
+                "instant_share.http_port": runtime.http_server.port,
+                "instant_share.tls_port": runtime.tls_server.port,
+            })
+            stopped.wait()
+        except Exception as exc:
+            exit_code = 1
+            log("error", error_type="agent.start_failed", message=str(exc), where=_WHERE)
+            flush_telemetry_for_fatal()
+            host.destroy()
+        finally:
+            if qr_factory is not None:
+                qr_factory.stop()
+            receive_factory.stop()
+            if runtime is not None:
+                runtime.stop()
 
-    signal.signal(signal.SIGINT, _handle_signal)
-    signal.signal(signal.SIGTERM, _handle_signal)
+    def launch_receiver() -> None:
+        nonlocal worker
+        worker = threading.Thread(target=run_receiver, name="snapget_receiver", daemon=True)
+        worker.start()
 
-    signal_timer = QTimer()
-    signal_timer.start(2000)
-    signal_timer.timeout.connect(lambda: None)
+    def handle_signal(signum: int, frame: object) -> None:
+        stopped.set()
+        threading.Thread(target=host.destroy, name="snapget_quit", daemon=True).start()
 
-    exit_code = app.exec()
+    def stop_receiver() -> None:
+        stopped.set()
+        if worker is not None:
+            worker.join(timeout=20)
 
-    log(
-        "info",
-        message="instant-share agent exiting",
-        where=f"{_WHERE}.main",
-        attributes={
-            "instant_share.exit_code": exit_code,
-            "instant_share.stop_requested": stop_requested,
-        },
-    )
-    qr_window_factory.stop()
-    mini_window_factory.stop()
-    runtime.stop()
-    flush_telemetry()
-    log("info", message="agent stopped", where=f"{_WHERE}.main")
-
+    old_handlers = {}
+    try:
+        # The hidden host keeps receiving after the last share window closes.
+        host = webview.create_window("SnapGet", url=url, hidden=True, js_api=WindowApi(host_view))
+        host_view._window = host
+        host.events.closed += stopped.set
+        # Cocoa's native Quit may terminate before webview.start() returns.
+        host.events.closing += stop_receiver
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            old_handlers[signum] = signal.signal(signum, handle_signal)
+        webview.start(launch_receiver, gui=native_gui())
+    finally:
+        stop_receiver()
+        for signum, handler in old_handlers.items():
+            signal.signal(signum, handler)
+        release_instance_lock(lock_handle)
+        flush_telemetry()
     return exit_code
 
 

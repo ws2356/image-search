@@ -11,7 +11,7 @@ cd "$script_dir/../.."
 
 uv run --frozen python -m nuitka \
   --standalone \
-  --enable-plugin=pyside6 \
+  --nofollow-import-to=PySide6,PyQt5,PyQt6,qtpy \
   --windows-icon-from-ico=dt_image_search/resources/icon.ico \
   --windows-company-name="Song Wan" \
   --windows-product-name="AuSearch" \

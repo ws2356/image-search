@@ -3,10 +3,9 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import sys
 from pathlib import Path
 from typing import Callable
-from PySide6.QtCore import QStandardPaths
-from Foundation import NSFileManager
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -26,8 +25,18 @@ def _group_container_socket_path(group_container_dir: Path | None = None) -> Pat
     Both the launch agent (non-sandboxed) and the Share Extension (sandboxed) use
     this path, bridged by the ``com.apple.security.application-groups`` entitlement.
     """
-    url = NSFileManager.defaultManager().containerURLForSecurityApplicationGroupIdentifier_(APP_GROUP_ID)
-    return Path(url.path()) / SOCKET_RELATIVE_PATH
+    if group_container_dir is not None:
+        return group_container_dir / SOCKET_RELATIVE_PATH
+    if sys.platform == "darwin":
+        from Foundation import NSFileManager
+
+        url = NSFileManager.defaultManager().containerURLForSecurityApplicationGroupIdentifier_(APP_GROUP_ID)
+        if url is None:
+            raise RuntimeError(f"Cannot resolve App Group container: {APP_GROUP_ID}")
+        return Path(url.path()) / SOCKET_RELATIVE_PATH
+    from pc_common.model.dts_fs import get_app_data_path
+
+    return get_app_data_path() / SOCKET_RELATIVE_PATH
 
 
 def _build_app(

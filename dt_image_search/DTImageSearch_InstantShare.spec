@@ -16,7 +16,8 @@ src_resources_dir = Path("resources")
 
 datas = [
     # 明确复制图标和必备文件，且明确指定在包内的存放路径
-    (str(src_resources_dir / "net.boldman.ausearch.instantshare.plist"), ".")
+    (str(src_resources_dir / "net.boldman.ausearch.instantshare.plist"), "."),
+    ("webui/dist", "webui/dist"),
 ]
 
 build_type = os.environ.get("DTIS_BUILD_TYPE", "prod").strip().lower()
@@ -43,6 +44,7 @@ datas += [(str(build_vars_path), "pc_common/resources")]
 # code signatures and notarization.  Enable it only on non-macOS platforms.
 upx_enabled = sys.platform != "darwin"
 excludes = ["torchvision", "torch", "transformers", "faiss-cpu", "tensorflow", "hf-get", "huggingface_hub", "pymobiledevice3"]
+excludes += ["PySide6", "PySide2", "PyQt5", "PyQt6", "shiboken6", "qtpy"]
 if sys.platform == "darwin":
     excludes += [
         "IPython",
@@ -54,9 +56,8 @@ a = Analysis(
     pathex=[],
     datas=datas,
     hiddenimports=[
-        'AppKit',
-        'SystemConfiguration',
-        'CFNetwork',
+        'webview',
+        *(['AppKit', 'SystemConfiguration'] if sys.platform == 'darwin' else []),
     ],
     hookspath=[],
     hooksconfig={},

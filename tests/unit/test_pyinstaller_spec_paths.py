@@ -48,6 +48,7 @@ class TestMainBundleContract(unittest.TestCase):
                 binaries=kwargs["binaries"],
                 datas=kwargs["datas"],
                 pure=[],
+                excludes=kwargs["excludes"],
             )
             return self.analysis
 
@@ -83,7 +84,6 @@ class TestMainBundleContract(unittest.TestCase):
         entries = {
             "AuSearch-dev": "shell_main_entry.py",
             "AuSearchIndexServer": "index_server_main.py",
-            "AuSearch-devQtFallback": "__main__.py",
             "InstantShareAgent": "scripts/instant_share_agent_main.py",
         }
         for name, source in entries.items():
@@ -95,6 +95,10 @@ class TestMainBundleContract(unittest.TestCase):
 
     def test_index_server_has_stdout_for_ready_handshake(self):
         self.assertTrue(self.executables["AuSearchIndexServer"].console)
+
+    def test_main_bundle_contains_no_qt_executable_or_binding(self):
+        self.assertEqual(set(self.executables), {"AuSearch-dev", "AuSearchIndexServer", "InstantShareAgent"})
+        self.assertTrue({"PySide6", "PyQt5", "PyQt6", "qtpy"}.issubset(self.analysis.excludes))
 
     def test_bundled_static_resources_resolve_from_the_spec_directory(self):
         static_sources = [

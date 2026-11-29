@@ -2,7 +2,7 @@
 
 ## 1. Tech Stack & Environment
 - **Language**: Python 3.10.
-- **UI Framework**: PySide6 (Qt for Python). UI layouts are often defined in `.ui` files and compiled.
+- **UI Framework**: pywebview with Vue 3 and Element Plus in `webui/`. AuSearch and SnapGet share this frontend build. Qt widgets and the old fallback entry are no longer shipped.
 - **Core AI**: PyTorch, OpenCLIP, and FAISS for image embeddings and similarity search.
 - **Database**: SQLite (via `sqlite3`) with Write-Ahead Logging (WAL) for concurrency.
 - **Dependencies**: Managed by uv with `pyproject.toml` and `uv.lock`.
@@ -13,12 +13,12 @@
 - **Package DMG and notarize**: Run `dt_image_search/scripts/distribute_dmg.sh  --app-path pyinstaller-dist/AuSearch.app` to create a standalone application bundle (macOS DMG) and notarize it.
 - **Package MSIX**: Run `powershell dt_image_search/scripts/package_msix.ps1 && powershell dt_image_search/scripts/codesign.ps1` to create msix for Windows.
 - **Run Application**: From the root via `uv run --frozen python -m dt_image_search`.
-- **Testing**: There is no established pytest suite yet, but individual test scripts like `test_exception_handlers.py` can be executed via `uv run --frozen python test_exception_handlers.py`. Use standard Python `unittest` or `pytest` paradigms for new tests.
+- **Testing**: `scripts/run_tests.sh` runs Python and WebUI tests. Use unittest/pytest for Python and Vitest for Vue. SnapGet screen snapshots run through `scripts/run_snapshot_tests.sh`.
 
 
 ## 3. Architecture & State Management
 - **Global Context**: A singleton `BMContext` object is passed throughout the app to manage global configuration, model versions, and environment-specific paths. Use it rather than declaring new global variables.
-- **UI Architecture**: Follows Qt's Model/View architecture (e.g., `QAbstractListModel` for image lists).
+- **UI Architecture**: Vue views consume Python services through the index server (AuSearch) or a narrow pywebview JS bridge (SnapGet). Keep business logic in Python controllers/services and page state in Vue.
 - **Concurrency**: Background tasks (indexing, searching) run in `threading.Thread` to keep the UI responsive.
   - Thread safety must be maintained using `threading.Lock` and `threading.RLock`.
   - Never update the UI directly from a background thread.

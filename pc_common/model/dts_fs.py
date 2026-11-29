@@ -3,7 +3,7 @@
 # EXACTLY — per-OS base + the org/app name segments installed by
 # dt_image_search/app_setting.py (org=net.boldman, app=imagesearch[-dev]) —
 # so the Qt-free shell/server read the same data directory as the Qt build.
-# Pinned by tests/unit/test_dts_fs.py::TestQtFreeBasePathMatchesQt.
+# Pinned by tests/unit/test_dts_fs.py::TestLegacyDataPathCompatibility.
 import os
 import sys
 import threading

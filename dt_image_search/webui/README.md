@@ -189,3 +189,23 @@ services without Qt dialogs, takes over indexing when transfer starts, and
 releases transports on server shutdown. It reuses `mobile_backup_parent_path`,
 the existing mobile tables, device folders, and trust protocol without changing
 the database schema or mobile clients.
+
+## SnapGet desktop
+
+This is also SnapGet's frontend project. The build emits `snapget.html` alongside
+AuSearch's `index.html`, using the same Vue 3, Element Plus, and design tokens.
+SnapGet's views live in `src/snapget/`. They read complete, window-scoped Python
+view models through pywebview's JS API, with no dependency on the image index
+server or its stores. Python owns transfer state and native actions.
+
+Build once, then launch the receiver from the repository root:
+
+```bash
+bash dt_image_search/scripts/build_webui.sh
+uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
+```
+
+To use the Vite server instead, set `SNAPGET_WEBUI_URL=http://localhost:5173`
+on the source receiver process. Packaged SnapGet always loads its bundled page.
+See [`instant_sharing/README.md`](../../instant_sharing/README.md) for lifecycle,
+platform requirements, packaging, and device verification.

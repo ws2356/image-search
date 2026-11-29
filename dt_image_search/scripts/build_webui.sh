@@ -29,8 +29,8 @@ echo "==> Installing webui dependencies (${pnpm_cmd[*]})"
 echo "==> Building webui (vite build)"
 "${pnpm_cmd[@]}" run build
 
-if [ ! -f "$webui_dir/dist/index.html" ]; then
-    echo "Error: webui build did not produce dist/index.html" >&2
+if [ ! -f "$webui_dir/dist/index.html" ] || [ ! -f "$webui_dir/dist/snapget.html" ]; then
+    echo "Error: webui build must produce both index.html and snapget.html" >&2
     exit 1
 fi
 echo "==> Web UI built at $webui_dir/dist"

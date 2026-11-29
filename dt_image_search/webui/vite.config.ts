@@ -9,6 +9,14 @@ const indexServerPort = process.env.DTS_DEV_PORT ?? '8000'
 const target = `http://127.0.0.1:${indexServerPort}`
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        ausearch: fileURLToPath(new URL('./index.html', import.meta.url)),
+        snapget: fileURLToPath(new URL('./snapget.html', import.meta.url)),
+      },
+    },
+  },
   plugins: [
     vue(),
     AutoImport({ resolvers: [ElementPlusResolver()] }),

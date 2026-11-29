@@ -2,8 +2,5 @@
 name = "DTImageSearch"
 version = "0.1.0"
 
-[tool.pyside6-project]
-files = ["main.py", "ui/mainwindow.ui"]
-
 [tool.setuptools.package-data]
 "dt_image_search.db" = ["db_schema.sql"]

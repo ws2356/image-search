@@ -19,8 +19,9 @@ from dt_image_search.tools.dts_event_bus import default_bus
 from dt_image_search.tools.dts_network_monitor import default_monitor
 from instant_sharing.https_bootstrap import InstantShareHTTPServer
 from instant_sharing.https_tls_server import InstantShareTLSServer
-from instant_sharing.contracts import TrustMode
-from instant_sharing.delivery import ClipboardWriter, InstantShareDeliveryService, QtClipboardWriter
+from instant_sharing.contracts import ErrorCode, SessionState, TrustMode
+from instant_sharing.delivery import ClipboardWriter, InstantShareDeliveryService, NativeClipboardWriter
+from instant_sharing.errors import InstantShareError
 from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
 from instant_sharing.qr_trigger_handler import QRTriggerHandler
 from instant_sharing.session_id_generator import SessionIdGenerator
@@ -72,7 +73,7 @@ class InstantShareRuntime:
             delivery_service
             if delivery_service is not None
             else InstantShareDeliveryService(
-                clipboard_writer=clipboard_writer if clipboard_writer is not None else QtClipboardWriter(),
+                clipboard_writer=clipboard_writer if clipboard_writer is not None else NativeClipboardWriter(),
                 image_delivery_mode=image_delivery_mode,
                 downloads_dir=downloads_dir,
             )
@@ -308,6 +309,24 @@ class InstantShareRuntime:
             connection_config = ConnectionConfig.from_dict(payload)
             self._ble_service.handle_bootstrap(connection_config)
         return self._session_registry.get_session(connection_config.session_id)
+
+    def abort_session(self, session_id: str) -> None:
+        """Abort a receive and invalidate its pending PIN/trust credentials."""
+        try:
+            self._orchestrator.abort_session(session_id=session_id)
+        except InstantShareError as error:
+            # The network can finish between the page snapshot and its Cancel click.
+            session = self._session_registry.get_session(session_id)
+            if (
+                error.error_code is not ErrorCode.INVALID_REQUEST
+                or session is None
+                or session.state not in {
+                    SessionState.DONE, SessionState.FAILED,
+                    SessionState.TIMED_OUT, SessionState.ABORTED,
+                }
+            ):
+                raise
+        self._trust_session_registry.clear(session_id)
 
     def _handle_connection_config(self, connection_config: ConnectionConfig) -> None:
         self._orchestrator.handle_connection_config(connection_config)

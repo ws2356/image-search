@@ -14,6 +14,7 @@ from dt_image_search.shell.pywebview_api import ShellApi
 from dt_image_search.shell.server_process import ServerProcess
 from dt_image_search.shell.single_instance import acquire_instance_lock, release_instance_lock
 from pc_common.build_flavor import BUILD_TYPE_DEV, get_build_type
+from pc_common.native_webview import native_gui
 from pc_common.telemetry.desktop_telemetry import init_desktop_telemetry
 from pc_common.telemetry.telemetry_client import log
 
@@ -126,6 +127,7 @@ def main() -> None:
 
         webview.start(
             lambda: run_url_swap(ready_ports, window, server.token, frontend_url=frontend_url),
+            gui=native_gui(),
             **start_options,
         )
     finally:

@@ -24,16 +24,16 @@ _ACTIVE_STATES = {
     SessionState.DELIVERING,
 }
 _ALLOWED_TRANSITIONS = {
-    SessionState.BOOTSTRAPPED: {SessionState.QUEUED, SessionState.NEGOTIATING, SessionState.TRANSFERRING},
-    SessionState.QUEUED: {SessionState.NEGOTIATING, SessionState.TRANSFERRING, SessionState.FAILED, SessionState.TIMED_OUT},
-    SessionState.NEGOTIATING: {SessionState.TRANSFERRING, SessionState.FAILED, SessionState.TIMED_OUT},
+    SessionState.BOOTSTRAPPED: {SessionState.QUEUED, SessionState.NEGOTIATING, SessionState.TRANSFERRING, SessionState.ABORTED},
+    SessionState.QUEUED: {SessionState.NEGOTIATING, SessionState.TRANSFERRING, SessionState.FAILED, SessionState.TIMED_OUT, SessionState.ABORTED},
+    SessionState.NEGOTIATING: {SessionState.TRANSFERRING, SessionState.FAILED, SessionState.TIMED_OUT, SessionState.ABORTED},
     SessionState.TRANSFERRING: {
         SessionState.DELIVERING,
         SessionState.FAILED,
         SessionState.TIMED_OUT,
         SessionState.ABORTED,
     },
-    SessionState.DELIVERING: {SessionState.DONE, SessionState.FAILED},
+    SessionState.DELIVERING: {SessionState.DONE, SessionState.FAILED, SessionState.ABORTED},
     SessionState.DONE: set(),
     SessionState.FAILED: set(),
     SessionState.TIMED_OUT: set(),

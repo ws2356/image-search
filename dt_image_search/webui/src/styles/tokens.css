@@ -53,6 +53,11 @@
   --dts-layout-header-height: 64px;
   --dts-layout-navigation-item-height: 36px;
   --dts-backup-qr-size: 240px;
+  --dts-share-pin-font-size: 38px;
+  --dts-share-pin-letter-spacing: 6px;
+  --dts-share-preview-height: 160px;
+  --dts-share-spinner-size: 48px;
+  --dts-share-spinner-border-width: 3px;
 
   /* ---- Element Plus theme mapping ---- */
   --el-color-primary: var(--dts-color-primary);

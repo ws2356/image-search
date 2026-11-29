@@ -1,149 +1,119 @@
-# Instant Share
+# SnapGet Desktop
 
-Instant Share enables low-friction "share and forget" content transfer from iPhone to PC via the iOS Share Extension.
+SnapGet receives text and images from mobile devices and exposes outgoing shares
+through the macOS Share Extension and a QR code. The Python runtime owns trust,
+networking, session state, delivery, and native actions. Its windows use
+**pywebview + Vue 3 + Element Plus**, sharing AuSearch's exact frontend dependency
+versions, Vite build, and design tokens in `dt_image_search/webui`.
+
+## Run
+
+From the repository root:
+
+```bash
+uv sync --frozen
+bash dt_image_search/scripts/build_webui.sh
+uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
+```
+
+The receiver starts in the background. A receive session or Share Extension
+request opens its own window. Closing a share window leaves the receiver running;
+Quit or SIGINT/SIGTERM shuts down its servers and subscriptions. The instance
+lock prevents two SnapGet receivers from competing for the extension socket.
+
+Optional flags:
+
+- `--downloads-dir PATH`: image destination; defaults to `~/Downloads`.
+- `--image-delivery-mode file|clipboard`: image delivery; defaults to `file`.
+- `--force-enable`: retained for existing launch scripts; the standalone receiver
+  always starts enabled.
+- `--log-level`: retained for launch script compatibility; telemetry uses the
+  existing desktop telemetry configuration.
+
+For frontend development, start the shared Vite server, then launch the receiver
+with an explicit loopback URL:
+
+```bash
+pnpm -C dt_image_search/webui dev
+# In another terminal:
+SNAPGET_WEBUI_URL=http://localhost:5173 DTIS_BUILD_TYPE=dev \
+  uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
+```
+
+Packaged builds always use bundled assets. The standalone source entry uses
+SnapGet's product identity (`DTIS_DESKTOP_APP=snap_get`) so its data and telemetry
+remain separate from AuSearch.
 
 ## Architecture
 
-```
-iOS Share Extension          AuBackup Main App              PC (AuSearch)
-┌──────────────┐          ┌──────────────────┐          ┌─────────────────┐
-│ BLE Scanner  │          │ Trust + Transfer │          │ BLE Daemon      │
-│ Selector Card│──handoff─▶│ HTTP Server     │◀──HTTPS──│ Orchestrator    │
-│ Payload Norm │          │ PIN Confirm UI   │          │ Delivery Service│
-└──────────────┘          └──────────────────┘          └─────────────────┘
-```
+| Component | Responsibility |
+| --- | --- |
+| `runtime.py` | Compose mDNS discovery, HTTP/TLS servers, trust, WebRTC, and the extension socket |
+| `orchestrator.py`, `session.py` | Receive lifecycle and state transitions |
+| `delivery.py` | Route received payloads to a collision-safe file or the clipboard |
+| `pc_common/clipboard.py` | Native text/image clipboard access, independent of the window toolkit |
+| `mini_window.py`, `mini_window_factory.py` | Receive view models and session-scoped window ownership |
+| `qr_trigger_handler.py` | Outgoing stash, trust credentials, retrieval, cancellation, and expiry |
+| `qr_trigger_mini_window.py`, `qr_trigger_mini_window_factory.py` | Outgoing QR view models and callback ownership |
+| `webview_window.py` | Native window lifecycle, narrow JS API, and automatic close timers |
+| `dt_image_search/webui/src/snapget/` | Vue presentation, bridge lifecycle, and Element Plus controls |
 
-### Components
+The native GUI loop runs on the main thread; network services and JS bridge calls
+run on workers. Python view models use locks. Each page requests its complete
+window snapshot sequentially every 200 ms, starting after `pywebviewready`, so
+PINs and progress arriving before page load are retained. Closing the page stops
+polling. Window teardown cancels timers, releases its Dock activation reference,
+and removes it from its factory. Dismissed session IDs have bounded retention to
+avoid reopening a window on subsequent progress events.
 
-| Component | Location | Role |
-|-----------|----------|------|
-| BLE Daemon | `instant_sharing/ble.py` | Always-on GATT service broadcasting PC identity via `bless` |
-| Orchestrator | `instant_sharing/orchestrator.py` | Session lifecycle, trust, payload receive |
-| HTTP Client | `instant_sharing/http_client.py` | PC-side HTTPS caller with TLS pinning |
-| Delivery Service | `instant_sharing/delivery.py` | Routes payloads to clipboard or files |
-| Sender Identity | `instant_sharing/sender_validation.py` | Ed25519 signing identity management |
-| Trust Crypto | `instant_sharing/trust_crypto.py` | AES-GCM trust session envelope |
-| Security | `instant_sharing/security.py` | X25519 DH + Ed25519 session signing |
-| Runtime | `instant_sharing/runtime.py` | Composition root wiring all components |
-| iOS BLE Scanner | `mobile/ios/.../InstantShareBLEScanner.swift` | CBCentralManager wrapper |
-| iOS HTTP Server | `mobile/ios/.../InstantShareHTTPServer.swift` | NWListener with TLS 1.3 |
-| iOS Trust Manager | `mobile/ios/.../InstantShareTrustSessionManager.swift` | X25519 ECDH + HKDF |
+The page can only read its own display state, copy its received text, reveal its
+received file, cancel its share, or dismiss itself. Shared text and filenames use
+Vue text interpolation. The frontend cannot supply arbitrary native file paths.
 
-## Setup
+The hidden host keeps the receiver alive after the last visible window closes.
+On macOS, the Dock icon appears while share windows are visible. Native engine
+selection is shared with AuSearch: WKWebView on macOS, WebView2 on Windows, and
+GTK WebKit on Linux. Linux requires GTK/WebKit for pywebview and `wl-copy`
+(Wayland) or `xclip` (X11) for the clipboard. The macOS App Group socket remains
+at the extension's existing path. The current sharing runtime's Keychain identity
+implementation still requires macOS; this migration does not change that
+pre-existing platform constraint.
 
-### Feature Flag
+## Protocol and delivery
 
-Instant Share is gated behind a feature flag. Check `pc_common/model/feature_flags.py`:
+The UI migration keeps the existing mDNS, bootstrap, trust, upload, QR deep-link,
+and WebRTC contracts. New devices establish trust with X25519/Ed25519 and compare
+a PIN; trusted devices reuse their established trust. Sender validation and TLS
+pinning remain in the Python protocol services.
 
-```python
-from pc_common.model.feature_flags import is_instant_share_enabled
-```
+Received text goes to the native clipboard. Images go to Downloads (with filename
+collision handling) or to the clipboard, depending on the delivery flag. Success
+windows containing text or a file remain available for Copy / Show in folder.
+Other successful receives close after four seconds; unsuccessful receives close
+after eight. Outgoing windows remove their QR on claim/expiry and close after
+four/ten seconds respectively. Cancel invalidates an outgoing stash or aborts an
+active receiving session through the orchestrator.
 
-Default: **off**. Enable via remote config payload with `instant_share: true`.
+## Build and test
 
-### PC-Side Requirements
-
-- Python 3.10+ with `cryptography` package
-- BLE hardware (daemon polls for ConnectionConfig writes)
-- Network access to mobile device IP (same LAN)
-
-### iOS-Side Requirements
-
-- iOS 16+ with Bluetooth permission (`NSBluetoothAlwaysUsageDescription`)
-- TLS identity generated at runtime (EC P-256 keypair in iOS Keychain)
-- App Group configured for Share Extension handoff (pending implementation)
-
-## Protocol Flow
-
-### First Share (Trust Establishment)
-
-```
-1. iOS scans BLE → discovers PC
-2. User taps PC in selector card
-3. Share Extension hands off to AuBackup
-4. AuBackup writes ConnectionConfig via BLE
-5. PC calls /trust/handshake (DH exchange)
-6. PC calls /trust/apply (encrypted PIN) + /trust/confirm (parallel)
-7. Both devices show PIN → user confirms match
-8. X509 public keys exchanged
-9. PC downloads payload via HTTPS with TLS pinning
-10. PC delivers to clipboard/file
-```
-
-### Trusted Revisit (Skip Trust)
-
-```
-1. iOS scans BLE → verifies DeviceSignature
-2. User taps trusted PC
-3. AuBackup writes ConnectionConfig via BLE
-4. PC downloads payload directly (signed requests + TLS pin)
-5. PC delivers to clipboard/file
-```
-
-## Delivery Rules
-
-| Payload | Target | Behavior |
-|---------|--------|----------|
-| Text | Clipboard only | Exact UTF-8 text written to clipboard |
-| Image | Clipboard or file | File mode: saved to ~/Downloads with collision resolution |
-| Video | Local file only | Deferred to follow-up iteration |
-| Other files | Local file only | Deferred to follow-up iteration |
-
-## Rollout
-
-### Staged Enablement Checklist
-
-1. **Internal testing** (current): Feature flag off by default. Enable manually for dev machines.
-2. **Dogfooding**: Enable for internal team via remote config. Monitor telemetry for error rates.
-3. **Beta**: Enable for beta users. Watch for BLE reliability issues and trust flow failures.
-4. **GA**: Enable for all users. Monitor `instant_share.*` telemetry attributes.
-
-### Rollback Procedure
-
-1. Set `instant_share: false` in remote config
-2. BLE daemon stops broadcasting on next poll cycle
-3. Existing sessions complete or timeout naturally
-4. No data loss: payloads remain on iOS until successful delivery
-
-## Troubleshooting
-
-### Common Issues
-
-| Symptom | Cause | Resolution |
-|---------|-------|------------|
-| No PCs discovered | BLE permission denied or hardware off | Check iOS Bluetooth settings; verify `NSBluetoothAlwaysUsageDescription` |
-| Trust handshake fails | Network unreachable | Ensure devices on same LAN; check firewall rules |
-| PIN mismatch | User error or clock skew | Retry trust flow; verify device clocks are synchronized |
-| TLS pin validation failed | Certificate changed | Re-establish trust (delete cached public key) |
-| Transfer timeout | Large payload or slow network | User can wait or abort; no size-based rejection |
-| Session busy | Concurrent share attempt | Wait for active session to complete; single-session model |
-
-### Telemetry Attributes
-
-All instant-share events include:
-- `instant_share.session_id`
-- `instant_share.correlation_id`
-- `instant_share.payload_class`
-- `instant_share.target_intent`
-- `instant_share.trust_mode`
-- `instant_share.state`
-- `instant_share.error_code` (if error)
-
-### Manual Testing
-
-Use the PC CLI script:
 ```bash
-uv run --frozen python dt_image_search/scripts/instant_share_agent_main.py
+bash dt_image_search/scripts/build_pyinstaller.sh --product snapget
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 IS_TESTING=true uv run --frozen python -m pytest \
+  tests/unit/test_instant_share_mini_window.py tests/unit/test_snapget_shell.py
+pnpm -C dt_image_search/webui test
+bash dt_image_search/scripts/run_snapshot_tests.sh
+# Update the semantic screen snapshots after an intentional UI change:
+bash dt_image_search/scripts/run_snapshot_tests.sh --record
 ```
 
-Use the iOS debug view (HomeView → Instant Share Debug) for full discovery → select → connect → trust → transfer flow.
+The shared build generates `dist/index.html` for AuSearch and
+`dist/snapget.html` for SnapGet. Both PyInstaller specifications bundle these
+assets and explicitly exclude Qt bindings. The old Qt fallback executable and
+SnapGet Qt widgets are removed. Screen snapshots live with the WebUI tests;
+`tests/snapshot/__Snapshots__` contains historical Qt screenshots for reference.
+Legacy AuSearch Qt widget/controller sources and tests remain in the repository
+as historical code; the default test runner uses their service/WebUI replacements.
 
-## Known Limits
-
-- **Single active session**: Only one instant-share transfer at a time per receiver
-- **No concurrent transfers**: Additional attempts return `RECEIVER_BUSY_SINGLE_SESSION`
-- **No size-based rejection**: User controls wait/abort for large payloads
-- **Text-to-file not supported**: Text payloads go to clipboard only
-- **Video/other files deferred**: Only text and image in current slice
-- **No mTLS**: Session-id signature verification only (can add mTLS later)
-- **BLE GATT server via `bless`**: PC uses the [`bless`](https://github.com/kevincar/bless) library to advertise the `4abf1c8a-6e2e-4cf2-bff7-6cbad77b0f8b` GATT service with DeviceName (read), DeviceSignature (read), and ConnectionConfig (write) characteristics. Requires Bluetooth permission on first run.
+For a device smoke test, check first-share PIN, trusted receive, batch image
+progress, copied text, saved images, outgoing text/files via the Share Extension,
+cancellation, expiry, and receiving again after closing all visible windows.

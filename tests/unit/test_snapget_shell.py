@@ -1,0 +1,182 @@
+"""Protect SnapGet startup, native backend selection, and shutdown boundaries.
+
+Author: Codex (GPT-5)
+Created: 2026-11-30
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from instant_sharing.webview_window import WebviewWindow, frontend_url
+from pc_common.native_webview import native_gui
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Event:
+    def __init__(self):
+        self.callbacks = []
+
+    def __iadd__(self, callback):
+        self.callbacks.append(callback)
+        return self
+
+    def emit(self):
+        for callback in list(self.callbacks):
+            callback()
+
+
+class TestNativeWindow(unittest.TestCase):
+    def test_window_create_failure_releases_activation_and_closes_once(self):
+        callback = Mock()
+        window = WebviewWindow("SnapGet", on_closed=callback)
+        webview = types.SimpleNamespace(create_window=Mock(side_effect=RuntimeError("No GUI")))
+        with patch.dict(sys.modules, {"webview": webview}), \
+             patch("instant_sharing.webview_window.frontend_url", return_value="/tmp/snapget.html"), \
+             patch("instant_sharing.webview_window.acquire_activation_policy") as acquire, \
+             patch("instant_sharing.webview_window.release_activation_policy") as release:
+            with self.assertRaises(RuntimeError):
+                window.show()
+            window.close()
+        acquire.assert_called_once()
+        release.assert_called_once()
+        callback.assert_called_once()
+
+    def test_native_close_is_idempotent_and_disposes_the_timer(self):
+        closed = Event()
+        native = types.SimpleNamespace(events=types.SimpleNamespace(closed=closed), destroy=Mock(side_effect=closed.emit))
+        window = WebviewWindow("SnapGet")
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace(create_window=Mock(return_value=native))}), \
+             patch("instant_sharing.webview_window.frontend_url", return_value="/tmp/snapget.html"), \
+             patch("instant_sharing.webview_window.acquire_activation_policy"), \
+             patch("instant_sharing.webview_window.release_activation_policy") as release:
+            window.show()
+            window._schedule_auto_close(60)
+            window.close()
+            window.close()
+        self.assertIsNone(window._auto_close_timer)
+        native.destroy.assert_called_once()
+        release.assert_called_once()
+
+    def test_native_backends_never_select_qt(self):
+        for platform, engine in [("darwin", "cocoa"), ("win32", "edgechromium"), ("linux", "gtk")]:
+            with self.subTest(platform=platform), patch.object(sys, "platform", platform):
+                self.assertEqual(native_gui(), engine)
+
+    def test_development_webui_requires_an_explicit_loopback_url(self):
+        with patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://127.0.0.1:5173"}), patch.object(sys, "frozen", False, create=True):
+            self.assertEqual(frontend_url(), "http://127.0.0.1:5173/snapget.html")
+        with patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "https://example.com"}):
+            with self.assertRaises(ValueError):
+                frontend_url()
+
+    def test_packaged_app_always_uses_bundled_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            page = Path(temp) / "webui" / "dist" / "snapget.html"
+            page.parent.mkdir(parents=True)
+            page.write_text("<html></html>")
+            with patch.object(sys, "_MEIPASS", temp, create=True), patch.object(sys, "frozen", True, create=True), \
+                 patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://localhost:5173"}):
+                self.assertEqual(frontend_url(), str(page))
+
+    def test_entrypoints_import_when_every_qt_binding_is_blocked(self):
+        code = '''
+import importlib.abc
+import sys
+class NoQt(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, *args):
+        if fullname.split('.')[0] in {'PySide6', 'PyQt5', 'PyQt6', 'qtpy', 'shiboken6'}:
+            raise AssertionError('Qt imported: ' + fullname)
+sys.meta_path.insert(0, NoQt())
+import instant_sharing
+import dt_image_search.__main__
+import dt_image_search.scripts.instant_share_agent_main
+assert not any(name.startswith(('PySide', 'PyQt')) for name in sys.modules)
+'''
+        result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestSnapGetEntrypoint(unittest.TestCase):
+    def run_main(self, *, start_ok=True, gui_failure=False):
+        from dt_image_search.scripts import instant_share_agent_main as entry
+
+        ready = threading.Event()
+        closed = Event()
+        closing = Event()
+        host = types.SimpleNamespace(events=types.SimpleNamespace(closed=closed, closing=closing),
+                                     destroy=Mock(side_effect=closed.emit))
+        webview = types.SimpleNamespace(create_window=Mock(return_value=host))
+
+        def run_gui(callback, **options):
+            if gui_failure:
+                raise RuntimeError("GUI unavailable")
+            callback()
+            if not ready.wait(5):
+                raise AssertionError("Receiver did not start")
+            host.destroy()
+
+        webview.start = Mock(side_effect=run_gui)
+        runtime = Mock()
+        runtime.start.side_effect = lambda: ready.set() or start_ok
+        runtime.http_server.port = 8000
+        runtime.tls_server.port = 8443
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ), \
+             patch.dict(sys.modules, {"webview": webview}), \
+             patch.object(sys, "argv", ["snapget"]), \
+             patch.object(entry, "frontend_url", return_value="/tmp/snapget.html"), \
+             patch.object(entry, "get_app_data_path", return_value=Path(temp)), \
+             patch.object(entry, "acquire_instance_lock", return_value=object()), \
+             patch.object(entry, "release_instance_lock") as release, \
+             patch.object(entry, "init_desktop_telemetry"), \
+             patch.object(entry, "_install_crash_hooks"), \
+             patch.object(entry, "_log_agent_startup"), \
+             patch.object(entry, "log"), \
+             patch.object(entry, "flush_telemetry"), \
+             patch.object(entry, "flush_telemetry_for_fatal"), \
+             patch.object(entry, "hide_dock_icon"), \
+             patch.object(entry, "InstantShareRuntime", return_value=runtime), \
+             patch.object(entry, "InstantShareMiniWindowFactory") as receive, \
+             patch.object(entry, "QRTriggerMiniWindowFactory") as qr:
+            if gui_failure:
+                with self.assertRaisesRegex(RuntimeError, "GUI unavailable"):
+                    entry.main()
+                code = None
+            else:
+                code = entry.main()
+        return code, runtime, webview, release, receive, qr
+
+    def test_hidden_host_keeps_receivers_alive_and_shutdown_cleans_up(self):
+        code, runtime, webview, release, receive, qr = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertTrue(webview.create_window.call_args.kwargs["hidden"])
+        self.assertEqual(webview.start.call_args.kwargs["gui"], native_gui())
+        runtime.stop.assert_called_once()
+        receive.return_value.stop.assert_called_once()
+        qr.return_value.stop.assert_called_once()
+        release.assert_called_once()
+
+    def test_partial_runtime_start_failure_still_cleans_up(self):
+        code, runtime, webview, release, receive, qr = self.run_main(start_ok=False)
+        self.assertEqual(code, 1)
+        runtime.stop.assert_called_once()
+        receive.return_value.stop.assert_called_once()
+        qr.assert_not_called()
+        release.assert_called_once()
+
+    def test_gui_start_failure_releases_instance_lock(self):
+        _, runtime, _, release, _, _ = self.run_main(gui_failure=True)
+        runtime.start.assert_not_called()
+        release.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

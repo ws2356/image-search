@@ -25,8 +25,6 @@ dependencies = [
     "pymobiledevice3<4.0.0",
     "pyobjc-framework-cocoa>=12.2,<13 ; sys_platform == 'darwin'",
     "pyobjc-framework-systemconfiguration>=12.2,<13 ; sys_platform == 'darwin'",
-    "pyqtinspect>=0.5.0",
-    "pyside6==6.9.0",
     "pystray>=0.19,<1.0",
     "pywebview>=5.0,<6.0",
     "pytest>=9.1.1",

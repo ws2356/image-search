@@ -22,7 +22,7 @@ Every desktop process calls `setup_process_env()` before importing application
 or networking modules. This application startup function uses
 `truststore.inject_into_ssl()` to enable native certificate verification for
 Python HTTPS clients, including urllib feature flag requests and Requests-based
-OTLP exporters. The shell, index server, Qt fallback, and SnapGet agent share
+OTLP exporters. The shell, index server, and SnapGet agent share
 this initialization.
 
 On macOS, truststore uses Security.framework and the Keychain trust policy; on

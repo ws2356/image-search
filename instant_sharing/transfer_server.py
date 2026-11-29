@@ -18,10 +18,11 @@ from instant_sharing.contracts import (
     ErrorCode,
     InstantShareMetadata,
     PayloadClass,
+    SessionState,
 )
 from instant_sharing.delivery import InstantShareDeliveryService
 from instant_sharing.errors import InstantShareError
-from instant_sharing.session import InstantShareSessionRegistry
+from instant_sharing.session import InstantShareSession, InstantShareSessionRegistry
 
 
 _logger = logging.getLogger(__name__)
@@ -71,6 +72,16 @@ class TransferHandler:
         self._session_registry = session_registry
         self._delivery_service = delivery_service
 
+    def _receiving_session(self, session_id: str) -> InstantShareSession:
+        session = self._session_registry.require_session(session_id)
+        if session.state is SessionState.ABORTED:
+            raise InstantShareError(
+                ErrorCode.USER_ABORTED,
+                "The receive was canceled on the computer.",
+                status_code=409,
+            )
+        return session
+
     def receive_text(
         self,
         *,
@@ -78,7 +89,7 @@ class TransferHandler:
         correlation_id: str,
         body: bytes,
     ) -> TransferResult:
-        session = self._session_registry.require_session(session_id)
+        session = self._receiving_session(session_id)
         metadata = session.connection_config.metadata
         if metadata.payload_class not in (PayloadClass.TEXT, PayloadClass.LINK):
             raise InstantShareError(
@@ -126,7 +137,7 @@ class TransferHandler:
         filename: str | None,
         temp_file_path: str | None = None,
     ) -> TransferResult:
-        session = self._session_registry.require_session(session_id)
+        session = self._receiving_session(session_id)
         metadata = session.connection_config.metadata
         if metadata.payload_class is not PayloadClass.IMAGE:
             raise InstantShareError(

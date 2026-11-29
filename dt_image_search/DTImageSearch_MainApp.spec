@@ -60,13 +60,8 @@ datas += [(str(build_vars_path), "pc_common/resources")]
 # UPX is disabled on macOS: UPX modifies Mach-O headers in a way that breaks
 # code signatures and notarization.  Enable it only on non-macOS platforms.
 upx_enabled = sys.platform != "darwin"
-excludes = [
-    # pyqtinspect (dev-only debugging tool in pyproject.toml) drags PyQt5 into
-    # the venv; pywebview's Qt backend imports qtpy, which picks it up.  The app
-    # itself is PySide6-only, so PyQt5 must be excluded to avoid PyInstaller's
-    # "multiple Qt bindings packages" abort and to keep the bundle small.
-    "PyQt5",
-]
+# Optional webview backends must not pull Qt back into either product.
+excludes = ["PySide6", "PySide2", "PyQt5", "PyQt6", "shiboken6", "qtpy"]
 if sys.platform == "darwin":
     # These packages are not used by the shipped macOS app path, but PyInstaller
     # still discovers them through optional imports in third-party libraries.
@@ -78,7 +73,7 @@ if sys.platform == "darwin":
     ]
 
 a = Analysis(
-    ['shell_main_entry.py', 'index_server_main.py', '__main__.py', 'scripts/instant_share_agent_main.py'],
+    ['shell_main_entry.py', 'index_server_main.py', 'scripts/instant_share_agent_main.py'],
     pathex=[],
     binaries=heif_binaries,
     datas=datas,
@@ -92,10 +87,8 @@ a = Analysis(
         # own libcrypto/libssl inside the app bundle and break import ssl.
         'pymobiledevice3.exceptions',
         'pymobiledevice3.usbmux',
-        'AppKit',
         *heif_hiddenimports,
-        'SystemConfiguration',
-        'CFNetwork',
+        *(['AppKit', 'SystemConfiguration'] if sys.platform == 'darwin' else []),
     ],
     hookspath=[],
     hooksconfig={},
@@ -108,7 +101,6 @@ a = Analysis(
 # Split the combined scripts TOC into separate entry points
 _shell_script = None
 _index_server_script = None
-_main_script = None
 _daemon_script = None
 for _entry in a.scripts:
     _src = _entry[1]
@@ -116,23 +108,21 @@ for _entry in a.scripts:
         _shell_script = _entry
     elif _src.endswith('index_server_main.py'):
         _index_server_script = _entry
-    elif _src.endswith('__main__.py'):
-        _main_script = _entry
     elif _src.endswith('instant_share_agent_main.py'):
         _daemon_script = _entry
 
-if None in (_shell_script, _index_server_script, _main_script, _daemon_script):
+if None in (_shell_script, _index_server_script, _daemon_script):
     raise ValueError(
         "Could not identify entry-point scripts in the Analysis TOC. "
-        "Expected 'shell_main_entry.py', 'index_server_main.py', '__main__.py' "
+        "Expected 'shell_main_entry.py', 'index_server_main.py' "
         "and 'instant_share_agent_main.py'."
     )
 
 pyz = PYZ(a.pure)
 
-# Analysis prepends runtime hooks (multiprocessing, Qt, package paths, etc.).
+# Analysis prepends runtime hooks (multiprocessing, package paths, etc.).
 # Each executable needs those hooks before its own entry, without the other entries.
-_entry_scripts = (_shell_script, _index_server_script, _main_script, _daemon_script)
+_entry_scripts = (_shell_script, _index_server_script, _daemon_script)
 _runtime_scripts = [entry for entry in a.scripts if entry not in _entry_scripts]
 
 # The shell is the shipped executable; the index server is its sidecar child.
@@ -190,28 +180,9 @@ exe_daemon = EXE(
     entitlements_file=None,
 )
 
-exe_qt_fallback = EXE(
-    pyz,
-    [*_runtime_scripts, _main_script],
-    [],
-    exclude_binaries=True,
-    name=f"{app_name}QtFallback",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=upx_enabled,
-    console=False,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-)
-
 coll = COLLECT(
     exe_shell,
     exe_index_server,
-    exe_qt_fallback,
     exe_daemon,
     a.binaries,
     a.datas,

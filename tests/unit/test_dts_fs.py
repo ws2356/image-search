@@ -61,28 +61,26 @@ class TestDtsFs(unittest.TestCase):
         self.assertEqual(get_app_data_path(), Path("/cached/for/child"))
 
 
-class TestQtFreeBasePathMatchesQt(unittest.TestCase):
-    """Nail test: the Qt-free resolver must match QStandardPaths EXACTLY,
-    including the org/app name segments the Qt entry installs
-    (app_setting.py: org=net.boldman, app=imagesearch[-dev]) — otherwise the
-    Qt-free shell/server would read a different data directory than the Qt
-    build, breaking data compatibility."""
+class TestLegacyDataPathCompatibility(unittest.TestCase):
+    """Pin the existing platform paths without installing the retired toolkit."""
 
-    def test_base_path_equals_qstandardpaths_with_real_names(self) -> None:
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtCore import QCoreApplication, QStandardPaths
+    def test_platform_bases_keep_existing_data_locations(self) -> None:
+        home = Path.home()
+        cases = [
+            ("darwin", {}, home / "Library" / "Application Support"),
+            ("win32", {"LOCALAPPDATA": "C:/Users/example/AppData/Local"}, Path("C:/Users/example/AppData/Local")),
+            ("linux", {"XDG_DATA_HOME": "/tmp/custom-app-data"}, Path("/tmp/custom-app-data")),
+            ("linux", {"XDG_DATA_HOME": ""}, home / ".local" / "share"),
+        ]
+        for platform, environment, expected in cases:
+            with self.subTest(platform=platform, environment=environment), \
+                 patch.object(dts_fs.sys, "platform", platform), patch.dict(os.environ, environment):
+                self.assertEqual(dts_fs.get_app_data_os_base_path(), expected)
 
-        # Same identity the Qt entry installs (app_setting.py: org=net.boldman,
-        # app=imagesearch[-dev] per build type).
-        QCoreApplication.setOrganizationName("net.boldman")
-        QCoreApplication.setApplicationName(
-            "imagesearch-dev" if dts_fs.get_build_type() == "dev" else "imagesearch"
-        )
-
-        qt_base = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
-        qt_free_base = dts_fs.get_app_data_base_path()
-
-        self.assertEqual(qt_free_base, qt_base)
+    def test_production_base_keeps_legacy_org_and_app_segments(self) -> None:
+        with patch.object(dts_fs, "get_app_data_os_base_path", return_value=Path("/existing")), \
+             patch.object(dts_fs, "get_build_type", return_value="prod"):
+            self.assertEqual(dts_fs.get_app_data_base_path(), Path("/existing/net.boldman/imagesearch"))
 
     def test_dev_build_uses_dev_segments(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir, patch.object(

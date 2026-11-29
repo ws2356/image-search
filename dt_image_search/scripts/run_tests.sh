@@ -35,6 +35,7 @@ echo "PYTHONPATH set to: $PYTHONPATH"
 
 export IS_TESTING=true
 
+# Legacy Qt widget/controller tests are superseded by service and WebUI tests.
 unit_and_functional_tests=(
   tests/unit/test_instant_share_client.py
   tests/unit/test_instant_share_session.py
@@ -46,21 +47,19 @@ unit_and_functional_tests=(
   tests/unit/test_instant_share_signature_verification.py
   tests/unit/test_instant_share_tls_server.py
   tests/unit/test_instant_share_telemetry.py
+  tests/unit/test_instant_share_mini_window.py
+  tests/unit/test_snapget_shell.py
   tests/unit/test_model_state.py
   tests/unit/test_dts_model_downloader.py
   tests/unit/test_transformers_frozen_compat.py
   tests/unit/test_index_model_failure.py
   tests/unit/test_mobile_apple_mobile_device_support.py
   tests/unit/test_dts_index.py
-  tests/unit/test_browse_controller_mobile_folder.py
   tests/unit/test_dts_db_folder_path_variants.py
   tests/unit/test_index_worker.py
   tests/unit/test_incremental_index_worker.py
-  tests/unit/test_mobile_folder_controller.py
   tests/unit/test_mobile_backup_webui.py
   tests/unit/test_mobile_backup_state_machine.py
-  tests/unit/test_mobile_dialogs.py
-  tests/unit/test_mainwindow_section_expansion.py
   tests/unit/test_mobile_pairing_discovery.py
   tests/unit/test_mobile_pairing_service.py
   tests/unit/test_mobile_pairing_session.py
@@ -79,8 +78,6 @@ unit_and_functional_tests=(
   tests/unit/test_process_env.py
   tests/unit/test_telemetry_log_filter.py
   tests/unit/test_pil_image_support.py
-  tests/unit/test_fs_image_list_model.py
-  tests/unit/test_thumbnail_job.py
   tests/unit/test_crash_support.py
   tests/unit/test_device_identity.py
   tests/unit/test_runtime_metadata.py
@@ -148,15 +145,4 @@ else
   echo "All tests passed successfully."
 fi
 
-# Run snapshot tests (if pytest-qt is available)
-echo ""
-echo "Running snapshot tests..."
-if uv run --project "$this_dir/../.." --frozen python -c "import pytest_qt" 2>/dev/null; then
-  if ! uv run --project "$this_dir/../.." --frozen python -m pytest tests/snapshot/ -v; then
-    echo "Some snapshot tests failed."
-    exit 1
-  fi
-  echo "All snapshot tests passed."
-else
-  echo "Skipping snapshot tests (pytest-qt not installed)."
-fi
+# SnapGet screen snapshots are included in the WebUI test suite.

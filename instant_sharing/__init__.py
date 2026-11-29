@@ -26,7 +26,7 @@ from instant_sharing.mini_window_factory import (
 from instant_sharing.qr_trigger_mini_window import (
     QRTriggerMiniWindow,
     build_qr_url,
-    render_qr_pixmap,
+    render_qr_data_url,
 )
 from instant_sharing.qr_trigger_mini_window_factory import (
     QRTriggerMiniWindowFactory,
@@ -50,7 +50,7 @@ from instant_sharing.contracts import (
 from instant_sharing.delivery import (
     ClipboardWriter,
     InstantShareDeliveryService,
-    QtClipboardWriter,
+    NativeClipboardWriter,
 )
 from instant_sharing.errors import InstantShareError
 from instant_sharing.http_client import (
@@ -123,7 +123,7 @@ __all__ = [
     "QRTriggerMiniWindow",
     "QRTriggerMiniWindowFactory",
     "PersistentEd25519SessionSigner",
-    "QtClipboardWriter",
+    "NativeClipboardWriter",
     "RetryPolicy",
     "SenderIdentity",
     "SessionRequestSigner",

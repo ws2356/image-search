@@ -1,0 +1,102 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`batch progress screen 1`] = `
+{
+  "actions": [
+    "Cancel",
+  ],
+  "content": "Receiving your shareFrom My phone50%Connecting to My phone",
+  "heading": "Receiving your share",
+  "showsQr": false,
+}
+`;
+
+exports[`connecting screen 1`] = `
+{
+  "actions": [
+    "Cancel",
+  ],
+  "content": "Receiving your shareFrom My phoneConnecting to My phone",
+  "heading": "Receiving your share",
+  "showsQr": false,
+}
+`;
+
+exports[`failed screen 1`] = `
+{
+  "actions": [
+    "Close",
+  ],
+  "content": "Transfer interruptedFrom My phoneConnection lost",
+  "heading": "Transfer interrupted",
+  "showsQr": false,
+}
+`;
+
+exports[`file received screen 1`] = `
+{
+  "actions": [
+    "Show in folder",
+    "Close",
+  ],
+  "content": "ReceivedFrom My phoneTransfer completeShared image received successfully./Downloads/photo.jpgShow in folder",
+  "heading": "Received",
+  "showsQr": false,
+}
+`;
+
+exports[`outgoing QR screen 1`] = `
+{
+  "actions": [
+    "Cancel",
+  ],
+  "content": "Scan to receiveOpen your phone's camera and scan the code.192.168.1.2:80002 filesphoto.jpgnotes.txtFrom My computer",
+  "heading": "Scan to receive",
+  "showsQr": true,
+}
+`;
+
+exports[`outgoing delivered screen 1`] = `
+{
+  "actions": [
+    "Close",
+  ],
+  "content": "DeliveredDelivered to My phone2 filesphoto.jpgnotes.txtFrom My computer",
+  "heading": "Delivered",
+  "showsQr": false,
+}
+`;
+
+exports[`outgoing expired screen 1`] = `
+{
+  "actions": [
+    "Close",
+  ],
+  "content": "Share expiredShare again from your computer to generate a new code.2 filesphoto.jpgnotes.txtFrom My computer",
+  "heading": "Share expired",
+  "showsQr": false,
+}
+`;
+
+exports[`pin screen 1`] = `
+{
+  "actions": [
+    "Cancel",
+  ],
+  "content": "Verify your connectionFrom My phoneCheck that this PIN matches the one on your phone.012345Waiting for confirmation on your phone",
+  "heading": "Verify your connection",
+  "showsQr": false,
+}
+`;
+
+exports[`text received screen 1`] = `
+{
+  "actions": [
+    "Copy text",
+    "Close",
+  ],
+  "content": "ReceivedFrom My phoneTransfer completeShared text received successfully.A shared noteCopy text",
+  "heading": "Received",
+  "showsQr": false,
+}
+`;

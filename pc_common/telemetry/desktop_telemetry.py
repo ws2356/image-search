@@ -1,5 +1,5 @@
 # Desktop telemetry bootstrap: the single place where every desktop process
-# entry point (Qt app, shell, index server, instant-share agent) wires
+# entry point (shell, index server, instant-share agent) wires
 # telemetry with its own identity and the shared rotating local log file.
 # Author: ws2356, 2026-10-09
 import uuid

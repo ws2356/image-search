@@ -14,6 +14,7 @@ from instant_sharing.contracts import (
     SessionState,
 )
 from instant_sharing.errors import InstantShareError
+from pc_common.clipboard import NativeClipboardWriter
 
 
 class ClipboardWriter(Protocol):
@@ -22,28 +23,6 @@ class ClipboardWriter(Protocol):
 
     def write_image_bytes(self, image_bytes: bytes) -> None:
         ...
-
-
-class QtClipboardWriter:
-    def write_text(self, text: str) -> None:
-        from PySide6.QtWidgets import QApplication
-
-        application = QApplication.instance()
-        if application is None:
-            raise RuntimeError("Qt application instance is not available.")
-        application.clipboard().setText(text)
-
-    def write_image_bytes(self, image_bytes: bytes) -> None:
-        from PySide6.QtGui import QImage
-        from PySide6.QtWidgets import QApplication
-
-        application = QApplication.instance()
-        if application is None:
-            raise RuntimeError("Qt application instance is not available.")
-        image = QImage.fromData(image_bytes)
-        if image.isNull():
-            raise ValueError("image_bytes do not decode into a valid image.")
-        application.clipboard().setImage(image)
 
 
 class InstantShareDeliveryService:

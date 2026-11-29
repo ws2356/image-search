@@ -38,12 +38,8 @@ fi
 revision="$(git -C "$project_root" rev-parse HEAD)"
 export DTIS_REVISION="$revision"
 
-"$this_dir/compile_pyside6_ui.sh"
-
-if [ "$product" == "main" ]; then
-    # The web UI is bundled into the main product as static assets.
-    bash "$this_dir/build_webui.sh"
-fi
+# Both products use entry pages from the same Vue/Element Plus build.
+bash "$this_dir/build_webui.sh"
 
 if [ -z "$distpath" ]; then
     distpath="$project_root/pyinstaller-dist-${build_type}"
