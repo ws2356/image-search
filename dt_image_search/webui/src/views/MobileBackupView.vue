@@ -5,7 +5,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { MobileBackupFolder, MobileUsbSupport } from '../api/types'
 import { useMobileBackupStore } from '../stores/mobileBackup'
 import { useEventsStore } from '../stores/events'
@@ -44,8 +44,10 @@ async function loadUsbSupport() {
   usbError.value = ''
   try {
     usbSupport.value = await api.getMobileUsbSupport()
-  } catch {
-    usbError.value = '无法检查 USB 支持，请重试'
+  } catch (reason) {
+    usbError.value = reason instanceof ApiError && typeof reason.detail === 'string'
+      ? reason.detail
+      : '无法检查 USB 支持，请重试'
   } finally {
     usbBusy.value = false
   }
@@ -224,7 +226,7 @@ onUnmounted(() => {
           </div>
         </el-form-item>
         <el-button type="primary" native-type="submit" :disabled="!store.canStart || (!selectedFolderId && !destination.trim())" :loading="store.busy">
-          {{ selectedFolderId ? '再次备份 · 扫码配对' : '开始备份 · 扫码配对' }}
+          开始扫码备份
         </el-button>
         <p v-if="store.active" role="status">已有备份正在进行。请先完成或停止当前备份。</p>
       </el-form>

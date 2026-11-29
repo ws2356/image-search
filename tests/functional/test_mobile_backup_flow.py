@@ -6,10 +6,13 @@ import tempfile
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from dt_image_search.bm_context import BMContext
+from dt_image_search.index_server.app import create_app
+from fastapi.testclient import TestClient
 from pc_common.model.dts_fs import get_app_private_name
 from dt_image_search.mobile.mobile_pairing_service import MobilePairingService, PairingResultState
 from dt_image_search.mobile.mobile_pairing_session import MobilePlatform
@@ -46,6 +49,58 @@ class TestMobileBackupFlow(unittest.TestCase):
             desktop_name="Studio Mac",
         )
         self.addCleanup(self._pairing_service.shutdown)
+
+    def test_webui_pairing_accepts_existing_ios_and_android_backup_clients(self):
+        with (
+            patch("dt_image_search.browse.folder_service.add_index_worker"),
+            patch("dt_image_search.browse.folder_service.watch_folder"),
+            TestClient(create_app(self._ctx, "webui-compatibility")) as client,
+        ):
+            headers = {"X-Auth-Token": "webui-compatibility"}
+            for platform in MobilePlatform:
+                with self.subTest(platform=platform.value):
+                    response = client.post(
+                        "/mobile-backup/pairing",
+                        headers=headers,
+                        json={"destination_parent": self._destination_root.as_posix()},
+                    )
+                    self.assertEqual(response.status_code, 201, response.text)
+                    service = client.app.state.mobile_backup
+                    payload = service._draft.token_for(platform).payload
+                    backup_client = MockMobileBackupClient(
+                        pairing_payload=payload,
+                        device_uuid=f"webui-existing-{platform.value}",
+                        device_name=f"Existing AuBackup {platform.value}",
+                        platform=platform,
+                    )
+                    assets = self._create_sample_assets()
+                    result = backup_client.pair_and_backup(assets)
+                    self.assertEqual(result.complete_response["status"], "completed")
+                    folders = client.get("/mobile-backup", headers=headers).json()["folders"]
+                    folder = next(item for item in folders if item["session_id"] == result.pairing.session_id)
+                    self.assertEqual(folder["status"], "completed")
+                    self.assertEqual(folder["transferred_count"], len(assets))
+                    self.assertEqual(folder["platform"], platform.value)
+                    for asset, stored in zip(assets, result.asset_responses):
+                        saved = Path(folder["folder_path"]) / stored["local_relative_path"]
+                        self.assertEqual(saved.read_bytes(), asset.file_path.read_bytes())
+                    response = client.post(
+                        "/mobile-backup/pairing",
+                        headers=headers,
+                        json={"folder_id": int(folder["folder_id"])},
+                    )
+                    self.assertEqual(response.status_code, 201, response.text)
+                    existing_client = MockMobileBackupClient(
+                        pairing_payload=service._draft.token_for(platform).payload,
+                        device_uuid=f"webui-existing-{platform.value}",
+                        device_name=f"Existing AuBackup {platform.value}",
+                        platform=platform,
+                    )
+                    repeated = existing_client.pair_and_backup(assets)
+                    self.assertEqual(repeated.pairing.folder_path, result.pairing.folder_path)
+                    self.assertEqual(len(repeated.existence_response["matches"]), len(assets))
+                    self.assertEqual(repeated.asset_responses, ())
+                    self.assertEqual(repeated.complete_response["status"], "completed")
 
     def test_mock_mobile_client_pairs_and_uploads_sample_images_to_headless_server(self):
         pairing_started_at = datetime.now(timezone.utc)

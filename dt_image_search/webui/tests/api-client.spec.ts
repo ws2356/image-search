@@ -137,6 +137,24 @@ describe('api client', () => {
     await expect(api.deleteFolder('9')).rejects.toMatchObject({ status: 404 })
   })
 
+  it.each([
+    ['status', 200],
+    ['usb', 200],
+    ['start', 405],
+    ['start', 404],
+  ])('explains a missing backup API for %s with HTTP %i', async (operation, status) => {
+    mockFetch(() => status === 200
+      ? new Response('<!doctype html><html>AuSearch</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+      : jsonResponse({ detail: 'Method Not Allowed' }, status))
+    const request = operation === 'status' ? api.getMobileBackup()
+      : operation === 'usb' ? api.getMobileUsbSupport()
+        : api.startMobileBackup('/backups')
+    await expect(request).rejects.toMatchObject({
+      name: 'ApiError', status,
+      detail: '当前桌面端未提供手机备份接口，请更新并重启 AuSearch。',
+    })
+  })
+
   it('maps 503 model_state to ModelNotReady', async () => {
     mockFetch(() => jsonResponse({ detail: { model_state: 'loading' } }, 503))
     await expect(api.search('cat')).rejects.toBeInstanceOf(ModelNotReady)

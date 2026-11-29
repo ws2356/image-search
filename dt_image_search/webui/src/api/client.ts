@@ -48,6 +48,12 @@ async function request<T>(path: string, init: RequestInit = {}, params?: Params)
   if (token) headers.set('X-Auth-Token', token)
 
   const resp = await fetch(url.toString(), { ...init, headers })
+  if (
+    path.startsWith('/mobile-backup') &&
+    (resp.headers.get('Content-Type')?.includes('text/html') || [404, 405].includes(resp.status))
+  ) {
+    throw new ApiError(resp.status, '当前桌面端未提供手机备份接口，请更新并重启 AuSearch。')
+  }
   if (!resp.ok) {
     let detail: unknown = null
     try {

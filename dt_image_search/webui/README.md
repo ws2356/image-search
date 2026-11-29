@@ -154,6 +154,10 @@ from AuBackup. Pairing uses the existing LAN and USB transports and its
 15-minute token lifetime. Windows users can inspect and install the bundled
 Apple USB support components here; LAN and Android backup remain available
 without those components.
+The WebUI endpoints control the desktop only. Existing AuBackup clients keep
+using the original QR payload, `/api/mobile/pairing/claim`, transfer endpoints,
+trust proofs, and LAN/USB transports; they do not call `/mobile-backup`.
+The WebUI migration does not require a mobile app update.
 
 The page displays device folders, transferred/total/failed counts, the last
 successful backup, and actions to stop, back up again, browse photos, or open
@@ -169,6 +173,13 @@ restart preserves stored backup records; an unclaimed QR must be recreated.
 
 The authenticated `/mobile-backup` API is separate from the `/backup` SPA
 route so refreshing the page works in both bundled and Vite modes.
+An existing dev desktop app must be rebuilt after adding these Python APIs.
+Vite hot reload only updates the frontend: an older packaged backend returns
+the SPA HTML for unknown GET routes and rejects pairing POST requests.
+The page reports this as a desktop update requirement rather than a connection
+failure. Rebuild and relaunch the dev app using the workflow above, or stop it
+and run the source shell to load the current Python code.
+
 `mobile/mobile_backup_service.py` coordinates the existing pairing and transfer
 services without Qt dialogs, takes over indexing when transfer starts, and
 releases transports on server shutdown. It reuses `mobile_backup_parent_path`,

@@ -89,6 +89,7 @@ describe('mobile backup page', () => {
     vi.mocked(api.startMobileBackup).mockResolvedValue({ ...snapshot, pairing })
     await render()
     expect(wrapper!.find('.el-select__placeholder').text()).toBe('新手机备份')
+    expect(button('开始扫码备份').text()).toBe('开始扫码备份')
     await wrapper!.find('form').trigger('submit')
     await flushPromises()
     expect(api.startMobileBackup).toHaveBeenCalledWith('/backups', undefined)
@@ -139,7 +140,7 @@ describe('mobile backup page', () => {
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue(confirmed)
     const router = await render()
     expect(wrapper!.text()).toContain('已保存 4 / 12 项')
-    expect(button('开始备份').attributes('disabled')).toBeDefined()
+    expect(button('开始扫码备份').attributes('disabled')).toBeDefined()
     await button('停止备份').trigger('click')
     await flushPromises()
     expect(api.stopMobileBackup).toHaveBeenCalledWith('previous')
@@ -181,8 +182,18 @@ describe('mobile backup page', () => {
     })
     await render()
     expect(wrapper!.text()).toContain('Apple USB driver')
-    expect(button('开始备份').attributes('disabled')).toBeUndefined()
+    expect(button('开始扫码备份').attributes('disabled')).toBeUndefined()
     expect(button('安装 USB 支持').exists()).toBe(true)
+  })
+
+  it('explains when the installed desktop backend does not support backup', async () => {
+    const detail = '当前桌面端未提供手机备份接口，请更新并重启 AuSearch。'
+    vi.mocked(api.getMobileBackup).mockRejectedValue(new ApiError(200, detail))
+    vi.mocked(api.getMobileUsbSupport).mockRejectedValue(new ApiError(200, detail))
+    await render()
+    expect(useMobileBackupStore().error).toBe(detail)
+    expect(wrapper!.find('.usb-card').text()).toContain(detail)
+    expect(wrapper!.text()).not.toContain('请检查连接后重试')
   })
 })
 
