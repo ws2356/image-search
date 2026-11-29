@@ -15,7 +15,7 @@ This repository contains multiple products/platform combinations.
 | AuSearch Desktop WebUI | dt_image_search/webui |
 | AuBackup iOS | mobile/ios |
 | AuBackup Android | mobile/rn |
-| SnapGet Desktop | dt_image_search |
+| SnapGet Desktop | instant_sharing |
 | SnapGet iOS | mobile/instant-share |
 
 ## Product Specs
