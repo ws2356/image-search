@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Lazy directory tree; status and removal belong only to registered roots.
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { LoadFunction, TreeInstance, TreeNodeData } from 'element-plus'
 import { useFoldersStore } from '../stores/folders'
@@ -17,7 +17,7 @@ const { roots, expandedKeys, currentKey, expand, collapse, children } = useFolde
   () => store.folders,
   () => ({ folderId: props.selectedFolderId, path: props.selectedPath }),
 )
-const generation = ref(0)
+let refreshRevision = 0
 const loadError = ref<string | null>(null)
 useErrorToast(loadError)
 const tree = ref<TreeInstance>()
@@ -73,28 +73,72 @@ const loadNode: LoadFunction = async (node, resolve, reject) => {
     return
   }
   const directory = node.data as DirectoryNode
-  const requestGeneration = generation.value
+  const requestRevision = refreshRevision
   loadError.value = null
   try {
     const nodes = await children(directory)
     resolve(nodes)
-    if (requestGeneration === generation.value) loadError.value = null
+    if (requestRevision === refreshRevision) loadError.value = null
   } catch {
-    if (requestGeneration === generation.value) loadError.value = `无法读取 ${directory.path}，请重试`
+    if (requestRevision === refreshRevision) loadError.value = `无法读取 ${directory.path}，请重试`
     reject()
   }
 }
 
-function refresh() {
+function reconcile(directories: DirectoryNode[], previous: DirectoryNode[], parent?: DirectoryNode) {
+  const current = tree.value
+  if (!current) return
+  const keys = new Set(directories.map((directory) => directory.key))
+  for (const directory of previous) {
+    if (!keys.has(directory.key)) current.remove(directory)
+  }
+  let sibling: DirectoryNode | undefined
+  for (const directory of [...directories].reverse()) {
+    const existing = current.getNode(directory.key)
+    if (existing) Object.assign(existing.data, directory)
+    else if (sibling) current.insertBefore(directory, sibling.key)
+    else current.append(directory, parent ?? current.root)
+    sibling = directory
+  }
+}
+
+watch(roots, (directories, previous) => reconcile(directories, previous), { flush: 'post' })
+
+async function refresh() {
+  const revision = ++refreshRevision
   const focused = document.activeElement as HTMLElement | null
-  const key = tree.value?.$el.contains(focused) ? focused?.dataset.key : null
+  const hadFocus = tree.value?.$el.contains(focused)
   loadError.value = null
-  generation.value += 1
-  if (key) void nextTick(() => {
-    const nodes = tree.value?.$el.querySelectorAll('[role="treeitem"]') as NodeListOf<HTMLElement> | undefined
-    const target = [...nodes ?? []].find((node) => node.dataset.key === key) ?? nodes?.[0]
+  const nodes = roots.value.map((directory) => tree.value?.getNode(directory.key))
+    .filter((node) => node !== null && node !== undefined)
+  const pending: Promise<void>[] = []
+  for (const node of nodes) {
+    if (!node.loaded) continue
+    if (!node.expanded) {
+      node.loaded = false
+      node.updateLeafState()
+      continue
+    }
+    nodes.push(...node.childNodes)
+    const directory = node.data as DirectoryNode
+    pending.push((async () => {
+      try {
+        const directories = await children(directory)
+        if (revision !== refreshRevision || tree.value?.getNode(directory.key) !== node) return
+        reconcile(directories, node.childNodes.map((child) => child.data as DirectoryNode), directory)
+      } catch {
+        if (revision === refreshRevision && tree.value?.getNode(directory.key) === node) {
+          loadError.value = `无法读取 ${directory.path}，请重试`
+        }
+      }
+    })())
+  }
+  await Promise.all(pending)
+  await nextTick()
+  if (revision === refreshRevision && hadFocus && !focused?.isConnected && document.activeElement === document.body) {
+    const target = tree.value?.$el.querySelector('[role="treeitem"]') as HTMLElement | undefined
     target?.focus({ preventScroll: true })
-  })
+  }
 }
 
 defineExpose({ refresh })
@@ -154,10 +198,8 @@ function updatedTime(value?: string | null): string {
 <template>
   <el-tree
     ref="tree"
-    :key="generation"
     class="folder-tree"
     data-focus-region
-    :data="roots"
     node-key="key"
     :props="{ label: 'label', class: (data: TreeNodeData) => data.isRoot ? 'root-directory' : '' }"
     lazy

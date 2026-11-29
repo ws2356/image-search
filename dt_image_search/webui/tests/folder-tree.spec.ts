@@ -204,6 +204,105 @@ describe('FolderTree directories', () => {
     expect(wrapper.findAll('.folder-path').some((label) => label.text() === '2026')).toBe(false)
   })
 
+  it('keeps root status badges mounted during repeated live refreshes', async () => {
+    renderTree()
+    const badge = row('/photos/').find('.el-tag').element
+    for (let refresh = 0; refresh < 3; refresh += 1) {
+      await wrapper.vm.$.exposed!.refresh()
+      await flushPromises()
+      expect(row('/photos/').find('.el-tag').element).toBe(badge)
+      expect(badge.isConnected).toBe(true)
+    }
+  })
+
+  it('updates root metadata without losing expanded directories or focus', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    const badge = row('/photos/').find('.el-tag').element
+    const child = row('/photos/2026/').element.parentElement!
+    child.focus()
+    useFoldersStore().folders = [
+      { ...PHOTOS, status: 1, updated_at: '2026-11-29 12:00:00' }, { ...WORK },
+    ]
+    await flushPromises()
+    expect(row('/photos/').find('.el-tag').element).toBe(badge)
+    expect(row('/photos/').find('.folder-meta').text()).toContain('索引中')
+    expect(row('/photos/').find('.folder-updated').text()).toContain('2026/11/29')
+    expect(row('/photos/2026/').element.parentElement).toBe(child)
+    expect(document.activeElement).toBe(child)
+  })
+
+  it('preserves unchanged child rows when a sibling directory is added or removed', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    const child = row('/photos/2026/').element.parentElement!
+    child.focus()
+    vi.mocked(api.browse).mockResolvedValue({
+      folder: PHOTOS,
+      subfolders: [{ ...PHOTOS, path: '/photos/2026/' }, { ...PHOTOS, path: '/photos/new/' }],
+      files: [],
+    })
+    await wrapper.vm.$.exposed!.refresh()
+    await flushPromises()
+    expect(row('/photos/2026/').element.parentElement).toBe(child)
+    expect(document.activeElement).toBe(child)
+    expect(row('/photos/new/').exists()).toBe(true)
+    expect(wrapper.findAll('.folder-path').some((label) => label.text() === 'empty')).toBe(false)
+  })
+
+  it('reloads a collapsed directory when it is expanded after a refresh', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    vi.mocked(api.browse).mockResolvedValue({
+      folder: PHOTOS, subfolders: [{ ...PHOTOS, path: '/photos/new/' }], files: [],
+    })
+    const calls = vi.mocked(api.browse).mock.calls.length
+    await wrapper.vm.$.exposed!.refresh()
+    await flushPromises()
+    expect(api.browse).toHaveBeenCalledTimes(calls)
+    expect(row('/photos/').element.parentElement?.getAttribute('aria-expanded')).toBe('false')
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    expect(row('/photos/new/').exists()).toBe(true)
+  })
+
+  it('discards an older refresh response after a newer refresh has completed', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    let finishFirst!: (value: Awaited<ReturnType<typeof api.browse>>) => void
+    vi.mocked(api.browse).mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve }))
+      .mockResolvedValue({
+        folder: PHOTOS, subfolders: [{ ...PHOTOS, path: '/photos/new/' }], files: [],
+      })
+    const pending = wrapper.vm.$.exposed!.refresh()
+    await wrapper.vm.$.exposed!.refresh()
+    finishFirst({ folder: PHOTOS, subfolders: [{ ...PHOTOS, path: '/photos/old/' }], files: [] })
+    await pending
+    await flushPromises()
+    expect(row('/photos/new/').exists()).toBe(true)
+    expect(wrapper.findAll('.folder-path').some((label) => label.text() === 'old')).toBe(false)
+  })
+
+  it('keeps existing directories and badges visible when a branch refresh fails', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    const badge = row('/photos/').find('.el-tag').element
+    const child = row('/photos/2026/').element
+    vi.mocked(api.browse).mockRejectedValueOnce(new Error('offline'))
+    await wrapper.vm.$.exposed!.refresh()
+    await flushPromises()
+    expect(row('/photos/').find('.el-tag').element).toBe(badge)
+    expect(row('/photos/2026/').element).toBe(child)
+    expect(document.querySelector('.el-message--error')?.textContent).toContain('无法读取 /photos/')
+  })
+
   it('retains keyboard-expanded branches and tree focus across refresh', async () => {
     renderTree()
     const root = wrapper.find<HTMLElement>('[role="treeitem"]')
@@ -245,5 +344,18 @@ describe('FolderTree directories', () => {
     useFoldersStore().folders = [WORK, { ...PHOTOS, id: '3', path: '/archive/' }]
     await flushPromises()
     expect(wrapper.findAll('.folder-path').map((label) => label.text())).toEqual(['work', 'archive'])
+  })
+
+  it('keeps existing root badges and expanded branches when another root is added', async () => {
+    renderTree()
+    await row('/photos/').trigger('click')
+    await flushPromises()
+    const badge = row('/photos/').find('.el-tag').element
+    const child = row('/photos/2026/').element
+    useFoldersStore().folders = [{ ...PHOTOS }, { ...WORK }, { ...PHOTOS, id: '3', path: '/archive/' }]
+    await flushPromises()
+    expect(row('/photos/').find('.el-tag').element).toBe(badge)
+    expect(row('/photos/2026/').element).toBe(child)
+    expect(row('/archive/').exists()).toBe(true)
   })
 })

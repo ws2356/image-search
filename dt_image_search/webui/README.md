@@ -141,6 +141,10 @@ directory keys combine the registered root id and full directory path.
 returns indexed images owned by its id. Navigating a subdirectory never registers
 another folder or creates an index. Refresh and filesystem events reload expanded
 branches, while breadcrumb navigation reveals the selected directory in the tree.
+Live refresh updates folder metadata and reconciles directory additions and
+removals in place. Existing rows and status tags stay mounted, retaining focus,
+selection, and expansion without replaying the tag entrance animation. Collapsed
+branches reload lazily when reopened after a refresh.
 
 Define visual values in `src/styles/tokens.css`; components reference the
 `--dts-*` variables. The token tests build into a temporary directory, check
