@@ -64,6 +64,15 @@ describe('useLiveRefresh', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  it('refreshes browse roots when mobile transfer creates a device folder', async () => {
+    const refresh = vi.fn()
+    const events = new FakeEvents()
+    useLiveRefresh(events, refresh)
+    events.fire('mobile_transfer_started')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
   it('unsubscribes on dispose', async () => {
     const calls = vi.fn()
     const events = new FakeEvents()

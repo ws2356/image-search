@@ -41,6 +41,7 @@ async function render(path = '/') {
       { path: '/', component: { template: '<div class="browse-content">浏览内容</div>' } },
       { path: '/settings', component: SettingsView },
       { path: '/search', component: SearchView },
+      { path: '/backup', component: { template: '<div />' } },
     ],
   })
   await router.push(path)

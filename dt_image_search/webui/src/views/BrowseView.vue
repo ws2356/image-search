@@ -95,15 +95,32 @@ async function refreshAll() {
   try {
     await folderStore.load()
     folderTree.value?.refresh()
+    const requestedFolder = router.currentRoute.value.query.folder_id
+    if (typeof requestedFolder === 'string' && selectedFolder.value?.id !== requestedFolder) {
+      const folder = folderStore.folders.find((entry) => entry.id === requestedFolder)
+      if (folder) {
+        await onSelect(folder)
+        return
+      }
+    }
     await refresh()
   } catch {
     browseError.value = '无法刷新文件夹列表，请重试'
   }
 }
 
+watch(() => router.currentRoute.value.query.folder_id, (folderId) => {
+  if (typeof folderId === 'string' && router.currentRoute.value.path === '/') void refreshAll()
+})
+
 async function onSelect(folder: FolderDto, path: string = folder.path) {
   selectedFolder.value = folder
   currentPath.value = path
+  if (router.currentRoute.value.query.folder_id) {
+    const query = { ...router.currentRoute.value.query }
+    delete query.folder_id
+    await router.replace({ query })
+  }
   await refresh()
 }
 
@@ -177,6 +194,7 @@ const rootLabel = computed(() => {
         <AddFolderButton @changed="onTreeChanged" />
         <el-button link data-command="refresh" @click="refreshAll">刷新</el-button>
       </div>
+      <el-button class="mobile-backup-entry" @click="router.push('/backup')">手机相册备份</el-button>
       <el-empty v-if="!hasFolders" description="还没有文件夹,点击“添加文件夹”开始" />
       <FolderTree
         v-else
@@ -240,6 +258,11 @@ const rootLabel = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-block-end: var(--dts-space-m);
+}
+
+.mobile-backup-entry {
+  width: 100%;
   margin-block-end: var(--dts-space-m);
 }
 

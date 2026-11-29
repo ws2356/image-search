@@ -15,6 +15,7 @@ from starlette.requests import Request
 
 from dt_image_search.index_server.auth import token_verifier
 from dt_image_search.index_server.routes import attach_routes
+from dt_image_search.index_server.mobile_backup_routes import attach_mobile_backup_routes
 from dt_image_search.index_server.event_bridge import attach_event_bridge
 from dt_image_search.index_server.ws import EventBroker
 from dt_image_search.bm_context import BMContext
@@ -64,8 +65,12 @@ def create_app(ctx: BMContext, token: str, static_dir: str | None = None) -> Fas
     async def lifespan(app: FastAPI):
         broker.attach_loop(asyncio.get_running_loop())
         bridge = attach_event_bridge(broker)
-        yield
-        bridge.dispose()
+        try:
+            yield
+        finally:
+            bridge.dispose()
+            if app.state.mobile_backup is not None:
+                await asyncio.to_thread(app.state.mobile_backup.shutdown)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.ctx = ctx
@@ -76,6 +81,7 @@ def create_app(ctx: BMContext, token: str, static_dir: str | None = None) -> Fas
     # /health stays token-free below.
     app.auth_dependencies = [Depends(verify)]
     attach_routes(app)
+    attach_mobile_backup_routes(app)
 
     @app.get("/health")
     async def health():

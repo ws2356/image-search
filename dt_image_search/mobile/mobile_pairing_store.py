@@ -791,6 +791,37 @@ def get_mobile_folder_summaries_by_path(conn: sqlite3.Connection) -> dict[str, d
     return summaries_by_path
 
 
+def get_mobile_backup_folders(conn: sqlite3.Connection) -> list[dict[str, object]]:
+    """Read backup devices and their latest session without exposing trust keys."""
+    rows = conn.execute(
+        """
+        SELECT folders.id AS folder_id, folders.path AS folder_path,
+            mobile_devices.device_name, mobile_devices.platform,
+            mobile_folders.transfer_state, latest.session_id, latest.status,
+            COALESCE(latest.total_assets, 0) AS total_assets,
+            COALESCE(latest.transferred_count, 0) AS transferred_count,
+            COALESCE(latest.failed_count, 0) AS failed_count,
+            COALESCE(latest.ended_at, latest.paired_at, latest.started_at) AS updated_at,
+            (
+                SELECT MAX(COALESCE(ended_at, paired_at, started_at))
+                FROM mobile_backup_sessions
+                WHERE folder_id = folders.id AND status = ?
+            ) AS last_backup_at
+        FROM mobile_folders
+        JOIN folders ON folders.id = mobile_folders.folder_id
+        JOIN mobile_devices ON mobile_devices.device_uuid = mobile_folders.device_uuid
+        LEFT JOIN mobile_backup_sessions AS latest ON latest.session_id = (
+            SELECT session_id FROM mobile_backup_sessions
+            WHERE folder_id = folders.id
+            ORDER BY started_at DESC, rowid DESC LIMIT 1
+        )
+        ORDER BY folders.id
+        """,
+        (MOBILE_BACKUP_SESSION_STATUS_COMPLETED,),
+    ).fetchall()
+    return [{**dict(row), "folder_id": str(row["folder_id"])} for row in rows]
+
+
 def delete_mobile_device_data_for_folder_ids(conn: sqlite3.Connection, folder_ids: list[int]) -> None:
     unique_folder_ids = sorted({int(folder_id) for folder_id in folder_ids if folder_id is not None})
     if not unique_folder_ids:

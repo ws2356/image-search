@@ -7,6 +7,9 @@ import type {
   FoldersResponse,
   SearchResponse,
   StatusResponse,
+  MobileBackupDecision,
+  MobileBackupStatus,
+  MobileUsbSupport,
 } from './types'
 
 export class ApiError extends Error {
@@ -73,6 +76,14 @@ function withAuthQuery(path: string): string {
   return url.toString()
 }
 
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 export const api = {
   listFolders: () => request<FoldersResponse>('/folders'),
   addFolder: (path: string) =>
@@ -91,4 +102,20 @@ export const api = {
   thumbUrl: (id: string) => withAuthQuery(`/thumb/${id}`),
   fileUrl: (id: string) => withAuthQuery(`/file/${id}`),
   getStatus: () => request<StatusResponse>('/status'),
+  getMobileBackup: () => request<MobileBackupStatus>('/mobile-backup'),
+  startMobileBackup: (destinationParent?: string, folderId?: string) =>
+    postJson<MobileBackupStatus>('/mobile-backup/pairing', {
+      destination_parent: destinationParent,
+      folder_id: folderId,
+    }),
+  refreshMobilePairing: (sessionId: string) =>
+    request<MobileBackupStatus>(`/mobile-backup/pairing/${encodeURIComponent(sessionId)}/refresh`, { method: 'POST' }),
+  cancelMobilePairing: (sessionId: string) =>
+    request<void>(`/mobile-backup/pairing/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
+  decideMobilePairing: (sessionId: string, decision: MobileBackupDecision) =>
+    postJson<MobileBackupStatus>(`/mobile-backup/pairing/${encodeURIComponent(sessionId)}/decision`, { decision }),
+  stopMobileBackup: (sessionId: string) =>
+    request<MobileBackupStatus>(`/mobile-backup/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' }),
+  getMobileUsbSupport: () => request<MobileUsbSupport>('/mobile-backup/usb-support'),
+  installMobileUsbSupport: () => request<void>('/mobile-backup/usb-support/install', { method: 'POST' }),
 }

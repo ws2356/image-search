@@ -57,6 +57,7 @@ async function render(path = '/search', transitions = false) {
       { path: '/', component: BrowseView },
       { path: '/search', component: SearchView },
       { path: '/settings', component: SettingsView },
+      { path: '/backup', component: { template: '<div />' } },
       { path: '/viewer/:fileId', component: ViewerView },
     ],
   })
@@ -99,7 +100,7 @@ afterEach(() => {
 describe('keyboard navigation', () => {
   it('uses ordinary links for all main pages and focuses the search input', async () => {
     const { wrapper } = await render()
-    expect(wrapper.findAll('.app-nav a').map((link) => link.attributes('href'))).toEqual(['/', '/search', '/settings'])
+    expect(wrapper.findAll('.app-nav a').map((link) => link.attributes('href'))).toEqual(['/', '/search', '/backup', '/settings'])
     expect(document.activeElement).toBe(wrapper.find('input').element)
     expect(wrapper.findAll('.grid-cell')).toHaveLength(0)
     expect(wrapper.find('.search-results').attributes('tabindex')).toBe('0')

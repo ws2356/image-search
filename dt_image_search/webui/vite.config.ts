@@ -27,6 +27,7 @@ export default defineConfig({
       '/search': target,
       '/browse': target,
       '/status': target,
+      '/mobile-backup': target,
       '/events': { target, ws: true },
       '/thumb': target,
       '/file': target,

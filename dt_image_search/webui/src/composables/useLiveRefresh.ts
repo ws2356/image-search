@@ -23,7 +23,7 @@ export function useLiveRefresh(
   }
 
   const unsubscribe = events.onEvent((event) => {
-    if (event === 'fs_changed' || event === 'status_refreshed') schedule()
+    if (event === 'fs_changed' || event === 'status_refreshed' || event === 'mobile_transfer_started') schedule()
   })
 
   const dispose = () => {

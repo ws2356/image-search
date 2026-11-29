@@ -153,6 +153,13 @@ onUnmounted(() => {
           </svg>
           <span>搜索</span>
         </RouterLink>
+        <RouterLink class="app-nav-link" :class="{ 'is-active': activePage === '/backup' }" :aria-current="activePage === '/backup' ? 'page' : undefined" to="/backup">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="2" width="12" height="20" rx="2" />
+            <path d="M10 18h4M12 6v8m-3-3 3 3 3-3" />
+          </svg>
+          <span>手机备份</span>
+        </RouterLink>
         <RouterLink class="app-nav-link" :class="{ 'is-active': activePage === '/settings' }" :aria-current="activePage === '/settings' ? 'page' : undefined" to="/settings">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m9 3-.6 2.3-2 .9-2.2-.6-2 3.4 1.6 1.7v2.6L2.2 15l2 3.4 2.2-.6 2 .9L9 21h4l.6-2.3 2-.9 2.2.6 2-3.4-1.6-1.7v-2.6L19.8 9l-2-3.4-2.2.6-2-.9L13 3Z" />

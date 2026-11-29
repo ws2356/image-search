@@ -8,6 +8,7 @@ const router = createRouter({
     { path: '/', name: 'browse', component: () => import('@/views/BrowseView.vue') },
     { path: '/search', name: 'search', component: () => import('@/views/SearchView.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+    { path: '/backup', name: 'mobile-backup', component: () => import('@/views/MobileBackupView.vue') },
     { path: '/viewer/:fileId', name: 'viewer', component: () => import('@/views/ViewerView.vue') },
   ],
 })

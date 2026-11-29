@@ -53,7 +53,7 @@ class TestTokenAuth(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "index.html").write_text("<html>AuSearch</html>")
             client = _client(static_dir=directory)
-            for path in ("/", "/index.html", "/settings"):
+            for path in ("/", "/index.html", "/settings", "/backup"):
                 with self.subTest(path=path):
                     self.assertEqual(client.get(path).status_code, 401)
                     response = client.get(path, headers={"X-Auth-Token": TOKEN})

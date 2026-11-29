@@ -52,6 +52,7 @@
   --dts-layout-thumbnail-min: 150px;
   --dts-layout-header-height: 64px;
   --dts-layout-navigation-item-height: 36px;
+  --dts-backup-qr-size: 240px;
 
   /* ---- Element Plus theme mapping ---- */
   --el-color-primary: var(--dts-color-primary);

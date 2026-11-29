@@ -119,6 +119,16 @@ describe('BrowseView subfolder navigation', () => {
     expect(wrapper.findComponent(FolderTree).props('selectedPath')).toBe('/photos/2026/trip/')
   })
 
+  it('opens a backup folder link and consumes its initial selection', async () => {
+    vi.mocked(api.browse).mockResolvedValue({ folder: FOLDER, subfolders: [], files: [] })
+    const wrapper = mountView()
+    await wrapper.vm.$router.push('/?folder_id=5')
+    await vi.waitFor(() => expect(api.browse).toHaveBeenCalledWith('5', '/photos/'))
+    expect(wrapper.findComponent(FolderTree).props('selectedFolderId')).toBe('5')
+    expect(wrapper.vm.$router.currentRoute.value.query.folder_id).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('discards a slower response for a previously selected directory', async () => {
     let finishFirst!: (value: Awaited<ReturnType<typeof api.browse>>) => void
     const newestFiles = [{ id: '2', path: '/photos/new/b.jpg', folder_id: '5', status: 1 }]

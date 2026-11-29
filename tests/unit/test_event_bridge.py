@@ -70,6 +70,7 @@ class TestEventBridge(unittest.TestCase):
         self.assertEqual(EVENT_NAMES, (
             "status_message", "fs_changed", "folder_deleted_from_ui", "model_load_failed",
             "model_download_progress", "model_state_changed",
+            "mobile_transfer_started", "mobile_transfer_disk_full",
         ))
 
     def test_publishes_forwarded_with_envelope(self):

@@ -145,3 +145,32 @@ branches, while breadcrumb navigation reveals the selected directory in the tree
 Define visual values in `src/styles/tokens.css`; components reference the
 `--dts-*` variables. The token tests build into a temporary directory, check
 the resulting theme CSS and reject literal colors/dimensions in components.
+
+## Mobile album backup
+
+The 手机备份 navigation entry and the browse sidebar open `/backup`.
+Choose a writable parent directory, then scan the shared iOS/Android QR code
+from AuBackup. Pairing uses the existing LAN and USB transports and its
+15-minute token lifetime. Windows users can inspect and install the bundled
+Apple USB support components here; LAN and Android backup remain available
+without those components.
+
+The page displays device folders, transferred/total/failed counts, the last
+successful backup, and actions to stop, back up again, browse photos, or open
+the destination. Backing up again reuses the device binding. When a different
+phone scans that session, the user explicitly chooses a new directory, repairs
+the original binding, or cancels. Stopping preserves received files.
+
+`stores/mobileBackup.ts` serializes commands and rejects stale polling
+responses. The mounted page polls progress once per second, refreshes after
+WebSocket reconnection, and stops polling on navigation. Pairing intent belongs
+to the backend, so leaving or reloading the page does not cancel it. A server
+restart preserves stored backup records; an unclaimed QR must be recreated.
+
+The authenticated `/mobile-backup` API is separate from the `/backup` SPA
+route so refreshing the page works in both bundled and Vite modes.
+`mobile/mobile_backup_service.py` coordinates the existing pairing and transfer
+services without Qt dialogs, takes over indexing when transfer starts, and
+releases transports on server shutdown. It reuses `mobile_backup_parent_path`,
+the existing mobile tables, device folders, and trust protocol without changing
+the database schema or mobile clients.

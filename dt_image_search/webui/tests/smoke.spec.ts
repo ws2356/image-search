@@ -12,6 +12,7 @@ describe('App smoke', () => {
         { path: '/', component: { template: '<div class="home-stub" />' } },
         { path: '/search', component: { template: '<div />' } },
         { path: '/settings', component: { template: '<div />' } },
+        { path: '/backup', component: { template: '<div />' } },
         { path: '/viewer/:fileId', component: { template: '<div />' } },
       ],
     })
@@ -33,6 +34,7 @@ describe('App smoke', () => {
         { path: '/', component: { template: '<div />' } },
         { path: '/search', component: { template: '<div />' } },
         { path: '/settings', component: { template: '<div />' } },
+        { path: '/backup', component: { template: '<div />' } },
         { path: '/viewer/:fileId', component: { template: '<div />' } },
       ],
     })
@@ -42,13 +44,13 @@ describe('App smoke', () => {
     const wrapper = mount(App, { global: { plugins: [router, createPinia()] } })
 
     const items = wrapper.findAll('.app-nav-link')
-    expect(items.map((li) => li.text())).toEqual(['浏览', '搜索', '设置'])
+    expect(items.map((li) => li.text())).toEqual(['浏览', '搜索', '手机备份', '设置'])
     expect(items[0].classes()).toContain('is-active')
     await items[1].trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/search'))
     expect(items[1].classes()).toContain('is-active')
     await router.push('/settings')
-    expect(items[2].classes()).toContain('is-active')
+    expect(items[3].classes()).toContain('is-active')
     await router.push('/viewer/1')
     expect(items[0].classes()).toContain('is-active')
   })
