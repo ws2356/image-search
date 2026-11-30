@@ -31,6 +31,8 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+. "$SCRIPT_DIR/ensure_xcode.sh"
+
 SHARED_EXTENSION_SRC="${REPO_ROOT}/macos/ShareExtension"
 APPEX_NAME="ShareExtension.appex"
 
@@ -38,7 +40,7 @@ echo "==> Building ShareExtension from: $SHARED_EXTENSION_SRC"
 
 _configuration="$(printf "%s" "${CONFIGURATION:-release}" | tr '[:upper:]' '[:lower:]')"
 # ── Step 1: Build with SwiftPM ─────────────────────────────────────────────────
-(cd "$SHARED_EXTENSION_SRC" && swift build -c "$_configuration" --disable-sandbox)
+(cd "$SHARED_EXTENSION_SRC" && xcrun swift build -c "$_configuration" --disable-sandbox)
 
 BUILD_DIR="$SHARED_EXTENSION_SRC/.build/$_configuration"
 BINARY_PATH="$BUILD_DIR/ShareExtension"

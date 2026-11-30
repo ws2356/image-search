@@ -13,6 +13,16 @@ End-to-end workflow for building and distributing a signed, notarized AuSearch P
 | App-specific password | <https://appleid.apple.com/account/manage> → App-Specific Passwords |
 | Apple Team ID | [developer.apple.com/account](https://developer.apple.com/account) → Membership |
 | Python 3.10 venv | `source /path/to/.venv_python3.10/bin/activate` |
+| Full Xcode (SnapGet only) | Required by the ShareExtension asset catalog (`actool`); Command Line Tools alone are insufficient. |
+
+SnapGet builds respect an explicit `DEVELOPER_DIR`. Otherwise they use the
+Xcode selected by `xcode-select`, falling back to `/Applications/Xcode.app`
+when Command Line Tools are selected. This applies only to the build process;
+the system-wide selection is unchanged. For Xcode installed elsewhere, set:
+
+```bash
+export DEVELOPER_DIR="/path/to/Xcode.app/Contents/Developer"
+```
 
 Export these before running any distribution step:
 
@@ -171,6 +181,7 @@ bundle without redoing the whole signing + notarization chain.
 
 | Symptom | Cause / Fix |
 |---|---|
+| `actool requires Xcode` / `Failed to decode version info` | SnapGet's ShareExtension needs full Xcode. Install and launch Xcode to finish setup. For a custom location, set `DEVELOPER_DIR` as described above. |
 | `codesign_app.sh` — `WARNING: could not sign …` | Non-Mach-O file detected by `file` (rare). Verify with `codesign -dvvv <file>`. |
 | `spctl --assess` fails after `codesign_app.sh` | Expected — Gatekeeper only passes after notarization. |
 | `notarize.sh` exits non-zero, prints Apple log | Fix the issues listed in the log (usually unsigned nested binary or missing entitlement), then re-run from step 2a. |

@@ -27,6 +27,10 @@ fi
 this_dir="$(dirname "$this_file")"
 project_root="${this_dir}/../.."
 
+if [[ "$product" == "snapget" && "$(uname -s)" == "Darwin" ]]; then
+    . "$this_dir/ensure_xcode.sh"
+fi
+
 if [ -n "$build_type" ]; then
     if [[ "$build_type" != "prod" && "$build_type" != "dev" ]]; then
         echo "Unsupported build type: $build_type. Expected 'prod' or 'dev'."
