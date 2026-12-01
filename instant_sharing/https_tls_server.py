@@ -18,6 +18,7 @@ from dt_image_search.identity import (
     get_device_certificate_pem,
     get_device_private_key_pem,
 )
+from dt_image_search.tools.process_env import create_server_ssl_context
 from instant_sharing.errors import InstantShareError
 from instant_sharing.https_bootstrap import (
     _Deps,
@@ -592,12 +593,22 @@ class InstantShareTLSServer:
                 port=self._port,
                 lifespan="off",
                 access_log=False,
+                log_config=None,
                 log_level="warning",
                 loop="asyncio",
                 ssl_certfile=self._cert_file.name,
                 ssl_keyfile=self._key_file.name,
                 ssl_cert_reqs=ssl.CERT_NONE,
             )
+            # The client truststore wrapper tries to verify a peer certificate
+            # even in server mode. iOS authenticates with request signatures,
+            # so it presents no TLS client certificate for that check.
+            config.load()
+            server_context = create_server_ssl_context()
+            server_context.load_cert_chain(self._cert_file.name, self._key_file.name)
+            if config.ssl_ciphers:
+                server_context.set_ciphers(config.ssl_ciphers)
+            config.ssl = server_context
             self._server = uvicorn.Server(config)
             self._thread = threading.Thread(
                 target=self._server.run,

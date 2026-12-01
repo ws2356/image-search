@@ -425,6 +425,7 @@ class InstantShareHTTPServer:
                 port=self._port,
                 lifespan="off",
                 access_log=False,
+                log_config=None,
                 log_level="warning",
                 loop="asyncio",
             )

@@ -161,6 +161,7 @@ class UnixSocketHttpServer:
                 uds=str(sock_path),
                 lifespan="off",
                 access_log=False,
+                log_config=None,
                 log_level="warning",
                 loop="asyncio",
             )

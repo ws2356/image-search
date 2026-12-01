@@ -86,6 +86,14 @@ and WebRTC contracts. New devices establish trust with X25519/Ed25519 and compar
 a PIN; trusted devices reuse their established trust. Sender validation and TLS
 pinning remain in the Python protocol services.
 
+Outbound HTTPS uses the system trust store. The inbound transfer server keeps a
+standard TLS server context: the App Store iOS client pins the desktop certificate
+and authenticates requests with session signatures, without a TLS client
+certificate. Applying the outbound trust-store wrapper to this server causes
+macOS certificate verification to reject the empty client certificate chain and
+close the connection before an HTTP response. Uvicorn services retain the
+desktop logging configuration so server errors reach the local application log.
+
 Received text goes to the native clipboard. Images go to Downloads (with filename
 collision handling) or to the clipboard, depending on the delivery flag. Success
 windows containing text or a file remain available for Copy / Show in folder.

@@ -1,7 +1,17 @@
 # Shared desktop startup policy for native HTTPS trust and numerical libraries.
 import os
+import ssl
 
 import truststore
+
+
+# Keep inbound TLS independent of the client certificate-verification wrapper.
+_SERVER_SSL_CONTEXT = ssl.SSLContext
+
+
+def create_server_ssl_context() -> ssl.SSLContext:
+    """Create an inbound TLS context unaffected by native client trust injection."""
+    return _SERVER_SSL_CONTEXT(ssl.PROTOCOL_TLS_SERVER)
 
 
 def setup_process_env() -> None:
