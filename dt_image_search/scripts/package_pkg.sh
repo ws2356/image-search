@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Creates a signed distribution PKG installer from a signed .app bundle.
 #
-# The PKG installs the .app to /Applications and runs a postinstall script
-# that installs and loads a LaunchAgent for the instant share daemon.
+# The PKG stops existing SnapGet instances before replacing the .app, then
+# installs and loads its LaunchAgent after installation.
 #
 # Usage:
 #   package_pkg.sh \
@@ -60,8 +60,10 @@ PKG_SCRIPTS="$(mktemp -d)"
 trap 'rm -rf "$PKG_SCRIPTS"' EXIT
 
 mkdir -p "$PKG_SCRIPTS"
-cp "$SCRIPT_DIR/pkg_scripts/postinstall" "$PKG_SCRIPTS/"
-chmod +x "$PKG_SCRIPTS/postinstall"
+for script_name in preinstall postinstall; do
+    cp "$SCRIPT_DIR/pkg_scripts/$script_name" "$PKG_SCRIPTS/"
+    chmod +x "$PKG_SCRIPTS/$script_name"
+done
 
 # ── Flat component package ─────────────────────────────────────────────────────
 # pkgbuild --component with --install-location creates a flat component package
@@ -76,17 +78,16 @@ if [[ -z "$INSTALLER_IDENTITY" ]]; then
     echo "         Note: This is the *Installer* identity, not the *Application* identity."
 fi
 
-keychain_args=()
-[[ -n "$KEYCHAIN" ]] && keychain_args+=(--keychain "$KEYCHAIN")
+pkgbuild_args=(
+    --component "$APP_PATH"
+    --install-location "/Applications"
+    --scripts "$PKG_SCRIPTS"
+    --ownership recommended
+    --sign "$INSTALLER_IDENTITY"
+)
+[[ -n "$KEYCHAIN" ]] && pkgbuild_args+=(--keychain "$KEYCHAIN")
 
-pkgbuild \
-    --component "$APP_PATH" \
-    --install-location "/Applications" \
-    --scripts "$PKG_SCRIPTS" \
-    --ownership recommended \
-    --sign "$INSTALLER_IDENTITY" \
-    "${keychain_args[@]}" \
-    "$OUTPUT_PKG"
+pkgbuild "${pkgbuild_args[@]}" "$OUTPUT_PKG"
 
 
 echo ""

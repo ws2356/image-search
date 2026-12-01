@@ -1,0 +1,67 @@
+#!/bin/bash
+# Stop installed SnapGet instances before the PKG replaces their executable.
+# Author: GPT-5
+# Created: 2026-12-02
+set -euo pipefail
+
+PREINSTALL_LOG="/tmp/instantshare-pkg-preinstall.log"
+LABEL="net.boldman.ausearch.instantshare"
+PROCESS_PATTERN='^/Applications/SnapGet[.]app/Contents/MacOS/SnapGet([[:space:]]|$)'
+
+log() {
+    echo "$*" | /usr/bin/tee -a "$PREINSTALL_LOG"
+}
+
+snapget_pids() {
+    # pgrep returns 1 for no matches; other errors must stop the installation.
+    /usr/bin/pgrep -f "$PROCESS_PATTERN" || [[ "$?" -eq 1 ]]
+}
+
+log "--- SnapGet PKG preinstall $(date) ---"
+
+# Unload agents in every active user's GUI session before signalling processes,
+# otherwise KeepAlive can restart a receiver while its bundle is being replaced.
+USER_IDS=$(/bin/ps -axo uid= | /usr/bin/sort -u)
+for user_id in $USER_IDS; do
+    target="gui/$user_id/$LABEL"
+    if /bin/launchctl print "$target" >/dev/null 2>&1; then
+        log "Stopping LaunchAgent $target"
+        if ! /bin/launchctl bootout "$target" >> "$PREINSTALL_LOG" 2>&1; then
+            if /bin/launchctl print "$target" >/dev/null 2>&1; then
+                log "Error: Could not unload $target; installation cancelled."
+                exit 1
+            fi
+        fi
+    fi
+done
+
+# A manually opened app has a separate launchd job but runs the same executable.
+for stop_signal in TERM KILL; do
+    pids="$(snapget_pids)"
+    if [[ -z "$pids" ]]; then
+        log "SnapGet is stopped; ready to replace the application."
+        exit 0
+    fi
+    log "Sending SIG$stop_signal to installed SnapGet processes: $pids"
+    /usr/bin/pkill "-$stop_signal" -f "$PROCESS_PATTERN" || [[ "$?" -eq 1 ]]
+    if [[ "$stop_signal" == "TERM" ]]; then
+        timeout_seconds=30
+    else
+        timeout_seconds=5
+    fi
+    for ((attempt = 0; attempt < timeout_seconds; attempt++)); do
+        pids="$(snapget_pids)"
+        if [[ -z "$pids" ]]; then
+            log "SnapGet is stopped; ready to replace the application."
+            exit 0
+        fi
+        /bin/sleep 1
+    done
+done
+
+pids="$(snapget_pids)"
+if [[ -n "$pids" ]]; then
+    log "Error: SnapGet processes are still running ($pids); installation cancelled."
+    exit 1
+fi
+log "SnapGet is stopped; ready to replace the application."

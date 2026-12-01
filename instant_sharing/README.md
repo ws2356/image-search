@@ -128,8 +128,14 @@ the console user's absolute data path during installation. It creates
 before loading the agent. LaunchAgent stdout/stderr go to `launchagent.log` in
 that directory; application telemetry continues to use `app-utf8.log`.
 
-Fully quit SnapGet before replacing its installed bundle, and start it again
-after installation. Closing its visible windows leaves the receiver running.
+The PKG preinstall script unloads SnapGet's LaunchAgent from active GUI sessions,
+then stops all receivers running from `/Applications/SnapGet.app`, including
+manually opened instances. It allows 30 seconds for graceful shutdown before
+forcing termination and cancels installation if receivers still remain.
+Postinstall loads the LaunchAgent to start the newly installed receiver.
+
+For manual bundle replacement, fully quit SnapGet before replacing it and start
+it again afterward. Closing its visible windows leaves the receiver running.
 Restarting only its LaunchAgent does not stop a receiver opened manually.
 PyInstaller caches module offsets in memory but reads modules from the executable
 on demand; an old process reading a replaced executable can fail with
