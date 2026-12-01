@@ -61,17 +61,25 @@ if [[ -z "$CONSOLE_USER" ]]; then
     echo "The agent will be installed and activated on next login." | tee -a "$POSTINSTALL_LOG" >&2
     CONSOLE_USER_HOME=""
 else
-    CONSOLE_USER_HOME=$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}')
+    CONSOLE_USER_HOME=$(/usr/bin/dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{sub(/^NFSHomeDirectory: /, ""); print}')
     echo "Console user: $CONSOLE_USER (home: $CONSOLE_USER_HOME)" >> "$POSTINSTALL_LOG"
 fi
 
 # Install the LaunchAgent.
 if [[ -n "$CONSOLE_USER_HOME" ]] && [[ -f "$LAUNCH_AGENT_SRC" ]]; then
     LAUNCH_AGENTS_DIR="$CONSOLE_USER_HOME/Library/LaunchAgents"
+    LAUNCH_AGENT_DEST="$LAUNCH_AGENTS_DIR/net.boldman.ausearch.instantshare.plist"
+    SNAPGET_LOG_DIR="$CONSOLE_USER_HOME/Library/Application Support/net.boldman/imagesearch/SnapGet/logs"
+    # Create data directories as the user so a fresh install leaves no root-owned parents.
+    /usr/bin/sudo -u "$CONSOLE_USER" /bin/mkdir -p "$SNAPGET_LOG_DIR"
     /bin/mkdir -p "$LAUNCH_AGENTS_DIR"
-    /bin/cp -f "$LAUNCH_AGENT_SRC" "$LAUNCH_AGENTS_DIR/"
-    /usr/sbin/chown "$CONSOLE_USER:staff" "$LAUNCH_AGENTS_DIR/net.boldman.ausearch.instantshare.plist"
-    /bin/chmod 644 "$LAUNCH_AGENTS_DIR/net.boldman.ausearch.instantshare.plist"
+    /bin/cp -f "$LAUNCH_AGENT_SRC" "$LAUNCH_AGENT_DEST"
+    # launchd needs absolute paths; it does not expand a home directory placeholder.
+    /usr/bin/plutil -replace StandardOutPath -string "$SNAPGET_LOG_DIR/launchagent.log" "$LAUNCH_AGENT_DEST"
+    /usr/bin/plutil -replace StandardErrorPath -string "$SNAPGET_LOG_DIR/launchagent.log" "$LAUNCH_AGENT_DEST"
+    /usr/sbin/chown "$CONSOLE_USER:staff" "$LAUNCH_AGENT_DEST"
+    /bin/chmod 644 "$LAUNCH_AGENT_DEST"
+    echo "LaunchAgent output: $SNAPGET_LOG_DIR/launchagent.log" >> "$POSTINSTALL_LOG"
     echo "Installed LaunchAgent for user '$CONSOLE_USER'" | tee -a "$POSTINSTALL_LOG"
 
     # Bootstrap the agent for the current user session.

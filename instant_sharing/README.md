@@ -122,6 +122,12 @@ SnapGet Qt widgets are removed. Screen snapshots live with the WebUI tests;
 Legacy AuSearch Qt widget/controller sources and tests remain in the repository
 as historical code; the default test runner uses their service/WebUI replacements.
 
+The production PKG resolves the LaunchAgent plist's log directory template to
+the console user's absolute data path during installation. It creates
+`~/Library/Application Support/net.boldman/imagesearch/SnapGet/logs` as that user
+before loading the agent. LaunchAgent stdout/stderr go to `launchagent.log` in
+that directory; application telemetry continues to use `app-utf8.log`.
+
 Fully quit SnapGet before replacing its installed bundle, and start it again
 after installation. Closing its visible windows leaves the receiver running.
 Restarting only its LaunchAgent does not stop a receiver opened manually.

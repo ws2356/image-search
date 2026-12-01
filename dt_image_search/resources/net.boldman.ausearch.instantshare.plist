@@ -22,11 +22,12 @@
     <key>ThrottleInterval</key>
     <integer>10</integer>
 
+    <!-- postinstall resolves this template to the console user's SnapGet logs directory. -->
     <key>StandardOutPath</key>
-    <string>/usr/local/var/log/net.boldman.ausearch/instantshare.log</string>
+    <string>__SNAPGET_LOG_DIR__/launchagent.log</string>
 
     <key>StandardErrorPath</key>
-    <string>/usr/local/var/log/net.boldman.ausearch/instantshare.log</string>
+    <string>__SNAPGET_LOG_DIR__/launchagent.log</string>
 
     <key>EnvironmentVariables</key>
     <dict>
