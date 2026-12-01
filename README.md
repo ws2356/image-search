@@ -109,3 +109,4 @@ sqlite3.connect("db.sqlite", timeout=10)
 43. File removal feature
 44. Search history feature
 45. Do not send file path in logs for privacy concern
+46. 需要改安装流程：在替换应用前检查并停止 SnapGet；若无法安全退出，就中止安装并提示用户先退出。安装后的 LaunchAgent 重启不能替代这一步，因为旧进程可能仍然存活
