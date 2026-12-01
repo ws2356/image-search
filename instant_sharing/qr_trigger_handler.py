@@ -5,6 +5,7 @@ import os
 import secrets
 import threading
 import time
+import traceback
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,11 +98,11 @@ class QRTriggerHandler:
         ) as span:
             try:
                 response = self._process_trigger(body)
-            except Exception as exc:
+            except Exception:
                 log(
                     "error",
                     error_type="qr_trigger.handler_exception",
-                    message=f"{type(exc).__name__}: {exc}",
+                    message=traceback.format_exc(),
                     where="instant_sharing.qr_trigger_handler.handle_trigger",
                     attributes={"instant_share.payload_type": str(payload_type)},
                 )

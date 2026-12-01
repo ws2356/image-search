@@ -122,6 +122,14 @@ SnapGet Qt widgets are removed. Screen snapshots live with the WebUI tests;
 Legacy AuSearch Qt widget/controller sources and tests remain in the repository
 as historical code; the default test runner uses their service/WebUI replacements.
 
+Fully quit SnapGet before replacing its installed bundle, and start it again
+after installation. Closing its visible windows leaves the receiver running.
+Restarting only its LaunchAgent does not stop a receiver opened manually.
+PyInstaller caches module offsets in memory but reads modules from the executable
+on demand; an old process reading a replaced executable can fail with
+`zlib.error: Error -3 while decompressing data: incorrect header check`.
+QR-trigger failures include the complete Python traceback in the application log.
+
 For a device smoke test, check first-share PIN, trusted receive, batch image
 progress, copied text, saved images, outgoing text/files via the Share Extension,
 cancellation, expiry, and receiving again after closing all visible windows.

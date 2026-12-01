@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+import zlib
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -237,6 +238,42 @@ class QRTriggerTelemetryTests(unittest.TestCase):
         self.assertEqual(response.get("_status"), 400)
         severities = [call[0][0] for call in mock_log.call_args_list]
         self.assertIn("warning", severities)
+
+    @patch("instant_sharing.qr_trigger_handler.add_span")
+    @patch("instant_sharing.qr_trigger_handler.log")
+    def test_trigger_failure_logs_traceback_and_preserves_exception(
+        self, mock_log, mock_span
+    ) -> None:
+        self._mock_span(mock_span)
+        failure = zlib.error(
+            "Error -3 while decompressing data: incorrect header check"
+        )
+
+        def open_share_window(_stash):
+            raise failure
+
+        handler = QRTriggerHandler(on_stash_created=open_share_window)
+        try:
+            with self.assertRaises(zlib.error) as caught:
+                handler.handle_trigger({"type": "text", "content": "hello"})
+            self.assertIs(caught.exception, failure)
+
+            error_call = next(
+                call for call in mock_log.call_args_list
+                if call[0][0] == "error"
+            )
+            self.assertEqual(
+                error_call.kwargs["error_type"], "qr_trigger.handler_exception"
+            )
+            message = error_call.kwargs["message"]
+            self.assertIn("Traceback (most recent call last)", message)
+            self.assertIn("_process_trigger", message)
+            self.assertIn("open_share_window", message)
+            self.assertIn(f"zlib.error: {failure}", message)
+        finally:
+            stash = handler.active_stash
+            if stash is not None:
+                handler.cancel_stash(stash.stash_id)
 
 
 class AgentHeartbeatTelemetryTests(unittest.TestCase):
