@@ -78,7 +78,9 @@ received file, cancel its share, or dismiss itself. Shared text and filenames us
 Vue text interpolation. The frontend cannot supply arbitrary native file paths.
 
 The hidden host keeps the receiver alive after the last visible window closes.
-On macOS, the Dock icon appears while share windows are visible. Native engine
+On macOS, the Dock icon appears while share windows are visible. New share
+windows explicitly activate the application and come to the foreground;
+later progress updates leave the user's current focus alone. Native engine
 selection is shared with AuSearch: WKWebView on macOS, WebView2 on Windows, and
 GTK WebKit on Linux. Linux requires GTK/WebKit for pywebview and `wl-copy`
 (Wayland) or `xclip` (X11) for the clipboard. The macOS App Group socket remains

@@ -53,7 +53,8 @@ class TestNativeWindow(unittest.TestCase):
 
     def test_native_close_is_idempotent_and_disposes_the_timer(self):
         closed = Event()
-        native = types.SimpleNamespace(events=types.SimpleNamespace(closed=closed), destroy=Mock(side_effect=closed.emit))
+        native = types.SimpleNamespace(events=types.SimpleNamespace(closed=closed),
+                                       show=Mock(), destroy=Mock(side_effect=closed.emit))
         window = WebviewWindow("SnapGet")
         with patch.dict(sys.modules, {"webview": types.SimpleNamespace(create_window=Mock(return_value=native))}), \
              patch("instant_sharing.webview_window.frontend_url", return_value="/tmp/snapget.html"), \
@@ -64,6 +65,36 @@ class TestNativeWindow(unittest.TestCase):
             window.close()
             window.close()
         self.assertIsNone(window._auto_close_timer)
+        native.destroy.assert_called_once()
+        release.assert_called_once()
+
+    def test_new_window_is_presented_once_before_later_state_updates(self):
+        native = types.SimpleNamespace(events=types.SimpleNamespace(closed=Event()), show=Mock(), destroy=Mock())
+        window = WebviewWindow("SnapGet")
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace(create_window=Mock(return_value=native))}), \
+             patch("instant_sharing.webview_window.frontend_url", return_value="/tmp/snapget.html"), \
+             patch("instant_sharing.webview_window.acquire_activation_policy"), \
+             patch("instant_sharing.webview_window.release_activation_policy"):
+            window.show()
+            native.show.assert_called_once()
+            window.show()
+            native.show.assert_called_once()
+            window.close()
+
+    def test_window_closed_during_creation_is_not_presented(self):
+        native = types.SimpleNamespace(events=types.SimpleNamespace(closed=Event()), show=Mock(), destroy=Mock())
+        window = WebviewWindow("SnapGet")
+
+        def create_window(*args, **kwargs):
+            window.close()
+            return native
+
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace(create_window=create_window)}), \
+             patch("instant_sharing.webview_window.frontend_url", return_value="/tmp/snapget.html"), \
+             patch("instant_sharing.webview_window.acquire_activation_policy"), \
+             patch("instant_sharing.webview_window.release_activation_policy") as release:
+            window.show()
+        native.show.assert_not_called()
         native.destroy.assert_called_once()
         release.assert_called_once()
 

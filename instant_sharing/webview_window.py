@@ -116,6 +116,9 @@ class WebviewWindow:
                 closed = self._closed
             if closed:
                 window.destroy()
+            else:
+                # Cocoa's initial show does not activate an already running app.
+                window.show()
         except Exception:
             with self._lock:
                 self._creating = False
