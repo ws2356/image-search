@@ -45,6 +45,8 @@ datas += [(str(build_vars_path), "pc_common/resources")]
 upx_enabled = sys.platform != "darwin"
 excludes = ["torchvision", "torch", "transformers", "faiss-cpu", "tensorflow", "hf-get", "huggingface_hub", "pymobiledevice3"]
 excludes += ["PySide6", "PySide2", "PyQt5", "PyQt6", "shiboken6", "qtpy"]
+# PyAV imports numpy only for frame conversions; SnapGet uses data channels.
+excludes += ["numpy"]
 if sys.platform == "darwin":
     excludes += [
         "IPython",
