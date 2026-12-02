@@ -30,17 +30,24 @@ Optional flags:
 - `--log-level`: retained for launch script compatibility; telemetry uses the
   existing desktop telemetry configuration.
 
-For frontend development, start the shared Vite server, then launch the receiver
-with an explicit loopback URL:
+For frontend development, start Vite, then launch the dev receiver:
 
 ```bash
-pnpm -C dt_image_search/webui dev
+pnpm -C dt_image_search/webui dev:snapget
 # In another terminal:
-SNAPGET_WEBUI_URL=http://localhost:5173 DTIS_BUILD_TYPE=dev \
+DTIS_BUILD_TYPE=dev \
   uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
 ```
 
-Packaged builds always use bundled assets. The standalone source entry uses
+Dev builds, including installed `SnapGet-dev.app`, load the local Vite
+`snapget.html` page with hot reload. Vite prefers port 8100 and chooses another
+available port if it is occupied. The `dev:snapget` command publishes its actual
+URL in `webui-dev.json` in SnapGet's dev data directory; each new window reads
+this address automatically. The file is removed when Vite shuts down normally.
+Start Vite before using share windows and keep it running while debugging.
+Dev packages omit the WebUI assets and skip the
+frontend build, so no Node.js frontend tooling is needed during dev packaging.
+Production builds use bundled assets. The standalone source entry uses
 SnapGet's product identity (`DTIS_DESKTOP_APP=snap_get`) so its data and telemetry
 remain separate from AuSearch.
 
@@ -115,8 +122,9 @@ bash dt_image_search/scripts/run_snapshot_tests.sh --record
 ```
 
 The shared build generates `dist/index.html` for AuSearch and
-`dist/snapget.html` for SnapGet. Both PyInstaller specifications bundle these
-assets and explicitly exclude Qt bindings. The old Qt fallback executable and
+`dist/snapget.html` for SnapGet. AuSearch and production SnapGet packages bundle
+these assets; SnapGet dev packages load Vite instead. Both PyInstaller
+specifications explicitly exclude Qt bindings. The old Qt fallback executable and
 SnapGet Qt widgets are removed. Screen snapshots live with the WebUI tests;
 `tests/snapshot/__Snapshots__` contains historical Qt screenshots for reference.
 Legacy AuSearch Qt widget/controller sources and tests remain in the repository

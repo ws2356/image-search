@@ -42,8 +42,12 @@ fi
 revision="$(git -C "$project_root" rev-parse HEAD)"
 export DTIS_REVISION="$revision"
 
-# Both products use entry pages from the same Vue/Element Plus build.
-bash "$this_dir/build_webui.sh"
+# SnapGet dev windows load Vite directly and do not need a frontend build.
+if [[ "$product" == "snapget" && "$build_type" == "dev" ]]; then
+    echo "==> SnapGet dev WebUI: Vite on port 8100 or next available port (not bundled)"
+else
+    bash "$this_dir/build_webui.sh"
+fi
 
 if [ -z "$distpath" ]; then
     distpath="$project_root/pyinstaller-dist-${build_type}"

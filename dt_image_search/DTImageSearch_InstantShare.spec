@@ -17,12 +17,13 @@ src_resources_dir = Path("resources")
 datas = [
     # 明确复制图标和必备文件，且明确指定在包内的存放路径
     (str(src_resources_dir / "net.boldman.ausearch.instantshare.plist"), "."),
-    ("webui/dist", "webui/dist"),
 ]
 
 build_type = os.environ.get("DTIS_BUILD_TYPE", "prod").strip().lower()
 if build_type not in {"prod", "dev"}:
     raise ValueError(f"Unsupported DTIS_BUILD_TYPE: {build_type!r}. Expected 'prod' or 'dev'.")
+if build_type == "prod":
+    datas += [("webui/dist", "webui/dist")]
 revision = os.environ.get("DTIS_REVISION", "").strip()
 app_name = "SnapGet" if build_type == "prod" else f"SnapGet-{build_type}"
 bundle_identifier = "vip.wansong.dtimagesearch.instantshare" if build_type == "prod" else f"vip.wansong.dtimagesearch.instantshare.{build_type}"

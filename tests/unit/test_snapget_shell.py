@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from instant_sharing.webview_window import WebviewWindow, frontend_url
+from pc_common.build_flavor import clear_build_type_cache
 from pc_common.native_webview import native_gui
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,14 +79,71 @@ class TestNativeWindow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 frontend_url()
 
-    def test_packaged_app_always_uses_bundled_assets(self):
+    def test_source_dev_defaults_to_port_8100_without_built_assets(self):
+        with tempfile.TemporaryDirectory() as temp, \
+             patch("instant_sharing.webview_window.get_build_type", return_value="dev"), \
+             patch("instant_sharing.webview_window.get_app_data_path", return_value=Path(temp)), \
+             patch.object(sys, "_MEIPASS", temp, create=True), \
+             patch.object(sys, "frozen", False, create=True), \
+             patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://localhost:5173"}):
+            self.assertEqual(frontend_url(), "http://127.0.0.1:8100/snapget.html")
+
+    def test_packaged_dev_uses_build_metadata_without_bundled_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "build_vars").write_text('{"build_type": "dev"}', encoding="utf-8")
+            with patch("pc_common.build_flavor.files", return_value=root), \
+                 patch("instant_sharing.webview_window.get_app_data_path", return_value=root), \
+                 patch.object(sys, "_MEIPASS", temp, create=True), \
+                 patch.object(sys, "frozen", True, create=True), \
+                 patch.dict(os.environ):
+                os.environ.pop("DTIS_BUILD_TYPE", None)
+                clear_build_type_cache()
+                try:
+                    self.assertEqual(frontend_url(), "http://127.0.0.1:8100/snapget.html")
+                finally:
+                    clear_build_type_cache()
+
+    def test_packaged_dev_uses_registered_vite_port(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            address = root / "webui-dev.json"
+            address.write_text('{"url": "http://127.0.0.1:8102", "pid": 123}', encoding="utf-8")
+            with patch("instant_sharing.webview_window.get_build_type", return_value="dev"), \
+                 patch("instant_sharing.webview_window.get_app_data_path", return_value=root), \
+                 patch.object(sys, "frozen", True, create=True):
+                self.assertEqual(frontend_url(), "http://127.0.0.1:8102/snapget.html")
+                address.write_text('{"url": "http://127.0.0.1:8103", "pid": 124}', encoding="utf-8")
+                self.assertEqual(frontend_url(), "http://127.0.0.1:8103/snapget.html")
+
+    def test_packaged_dev_rejects_registered_remote_url(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "webui-dev.json").write_text('{"url": "http://example.com"}', encoding="utf-8")
+            with patch("instant_sharing.webview_window.get_build_type", return_value="dev"), \
+                 patch("instant_sharing.webview_window.get_app_data_path", return_value=root), \
+                 patch.object(sys, "frozen", True, create=True):
+                with self.assertRaises(ValueError):
+                    frontend_url()
+
+    def test_packaged_prod_uses_bundled_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             page = Path(temp) / "webui" / "dist" / "snapget.html"
             page.parent.mkdir(parents=True)
             page.write_text("<html></html>")
             with patch.object(sys, "_MEIPASS", temp, create=True), patch.object(sys, "frozen", True, create=True), \
+                 patch("instant_sharing.webview_window.get_build_type", return_value="prod"), \
                  patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://localhost:5173"}):
                 self.assertEqual(frontend_url(), str(page))
+
+    def test_packaged_prod_requires_bundled_assets(self):
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(sys, "_MEIPASS", temp, create=True), \
+             patch.object(sys, "frozen", True, create=True), \
+             patch("instant_sharing.webview_window.get_build_type", return_value="prod"), \
+             patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://localhost:8100"}):
+            with self.assertRaises(FileNotFoundError):
+                frontend_url()
 
     def test_entrypoints_import_when_every_qt_binding_is_blocked(self):
         code = '''

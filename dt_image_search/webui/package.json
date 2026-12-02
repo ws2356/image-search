@@ -6,6 +6,7 @@
   "packageManager": "pnpm@12.9.1",
   "scripts": {
     "dev": "vite",
+    "dev:snapget": "node scripts/dev-snapget.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run"
   },
