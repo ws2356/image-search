@@ -51,6 +51,7 @@ unit_and_functional_tests=(
   tests/unit/test_snapget_shell.py
   tests/unit/test_snapget_preinstall.py
   tests/unit/test_snapget_postinstall.py
+  tests/unit/test_snapget_uninstall.py
   tests/unit/test_model_state.py
   tests/unit/test_dts_model_downloader.py
   tests/unit/test_transformers_frozen_compat.py

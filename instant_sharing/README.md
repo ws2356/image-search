@@ -144,6 +144,22 @@ manually opened instances. It allows 30 seconds for graceful shutdown before
 forcing termination and cancels installation if receivers still remain.
 Postinstall loads the LaunchAgent to start the newly installed receiver.
 
+To uninstall, choose **Show Package Contents** on the installed SnapGet app in
+Finder, open `Contents/Resources`, and double-click `Uninstall SnapGet.command`.
+Alternatively, run:
+
+```bash
+/bin/bash "/Applications/SnapGet.app/Contents/Resources/Uninstall SnapGet.command"
+```
+
+The Bash 3 compatible script derives the bundle path from its own location and
+uses the invoking user's UID for `launchctl bootout gui/<uid>/net.boldman.ausearch.instantshare`.
+With `sudo`, it uses `SUDO_USER`; direct root execution uses the console user.
+It removes that user's LaunchAgent plist and then the bundle. Removing an app
+under `/Applications` requests administrator permission via `sudo` before
+stopping the agent. Application data, preferences, and logs are preserved,
+including `~/Library/Application Support/net.boldman/imagesearch/SnapGet`.
+
 For manual bundle replacement, fully quit SnapGet before replacing it and start
 it again afterward. Closing its visible windows leaves the receiver running.
 Restarting only its LaunchAgent does not stop a receiver opened manually.
