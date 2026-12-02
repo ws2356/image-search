@@ -24,7 +24,6 @@ const title = computed(() => {
 
 <template>
   <main class="share-window">
-    <header class="brand"><span class="brand-mark" aria-hidden="true">↗</span> SnapGet</header>
     <section class="share-body" aria-live="polite">
       <h1>{{ title }}</h1>
       <template v-if="state.kind === 'idle'">
@@ -43,7 +42,6 @@ const title = computed(() => {
           <strong>{{ state.file_count }} {{ state.file_count === 1 ? 'file' : 'files' }}</strong>
           <ul class="file-list"><li v-for="(name, index) in state.filenames" :key="index">{{ name }}</li></ul>
         </el-card>
-        <p class="caption">From {{ state.pc_name }}</p>
       </template>
       <template v-else>
         <p>{{ state.device_name ? `From ${state.device_name}` : 'From your phone' }}</p>
@@ -94,12 +92,9 @@ const title = computed(() => {
   gap: var(--dts-space-l);
   background: var(--dts-color-bg-surface);
 }
-.brand { display: flex; align-items: center; gap: var(--dts-space-s); font-weight: var(--dts-font-weight-semibold); }
-.brand-mark { color: var(--dts-color-primary); font-size: var(--dts-font-size-xl); }
 .share-body { display: flex; flex: 1; flex-direction: column; align-items: center; gap: var(--dts-space-m); text-align: center; min-width: 0; }
 h1 { margin: var(--dts-space-s) 0 0; font-size: var(--dts-font-size-xl); }
 p { margin: 0; color: var(--dts-color-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
-.caption { font-size: var(--dts-font-size-xs); }
 .pin-code { font-size: var(--dts-share-pin-font-size); font-variant-numeric: tabular-nums; letter-spacing: var(--dts-share-pin-letter-spacing); padding: var(--dts-space-l) 0; }
 .qr-code { width: min(100%, var(--dts-backup-qr-size)); aspect-ratio: 1; image-rendering: pixelated; }
 .payload-card { width: 100%; box-sizing: border-box; text-align: left; }
