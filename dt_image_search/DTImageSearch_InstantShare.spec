@@ -105,7 +105,11 @@ app = BUNDLE(
     name=f"{app_name}.app",
     icon='resources/instantshare.icns',
     bundle_identifier=bundle_identifier,
-    info_plist=plistlib.loads(
-        Path("dt_image_search/resources/AppInfoInstantShare.plist").read_bytes()
-    ),
+    info_plist={
+        **plistlib.loads(
+            Path("dt_image_search/resources/AppInfoInstantShare.plist").read_bytes()
+        ),
+        "CFBundleExecutable": app_name,
+        "CFBundleDisplayName": app_name,
+    },
 )

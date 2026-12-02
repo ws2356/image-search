@@ -132,15 +132,24 @@ SnapGet Qt widgets are removed. Screen snapshots live with the WebUI tests;
 Legacy AuSearch Qt widget/controller sources and tests remain in the repository
 as historical code; the default test runner uses their service/WebUI replacements.
 
+The PKG records the packaged bundle name so postinstall installs a LaunchAgent
+pointing at `SnapGet.app/Contents/MacOS/SnapGet` for production or
+`SnapGet-dev.app/Contents/MacOS/SnapGet-dev` for dev. The bundle's
+`CFBundleExecutable` also uses that flavor's executable name, allowing macOS to
+launch the app and discover its embedded Share Extension.
+
 The production PKG resolves the LaunchAgent plist's log directory template to
 the console user's absolute data path during installation. It creates
 `~/Library/Application Support/net.boldman/imagesearch/SnapGet/logs` as that user
 before loading the agent. LaunchAgent stdout/stderr go to `launchagent.log` in
 that directory; application telemetry continues to use `app-utf8.log`.
+Dev builds use `~/Library/Application Support/net.boldman/imagesearch-dev/SnapGet-dev/logs`.
 
 The PKG preinstall script unloads SnapGet's LaunchAgent from active GUI sessions,
-then stops all receivers running from `/Applications/SnapGet.app`, including
-manually opened instances. It allows 30 seconds for graceful shutdown before
+then stops receivers running from `/Applications/SnapGet.app` and
+`/Applications/SnapGet-dev.app`, including manually opened instances. Both flavors
+use the same LaunchAgent label and App Group socket, so only one receiver can be
+active at a time. It allows 30 seconds for graceful shutdown before
 forcing termination and cancels installation if receivers still remain.
 Postinstall loads the LaunchAgent to start the newly installed receiver.
 

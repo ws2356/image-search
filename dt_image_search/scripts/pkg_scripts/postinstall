@@ -14,10 +14,20 @@ POSTINSTALL_LOG="/tmp/instantshare-pkg-postinstall.log"
 echo "--- InstantShare PKG postinstall $(date) ---" >> "$POSTINSTALL_LOG"
 
 
-APP_PATH="/Applications/SnapGet.app"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_BUNDLE_NAME="SnapGet"
+if [[ -f "$SCRIPT_DIR/app-bundle-name" ]]; then
+    IFS= read -r APP_BUNDLE_NAME < "$SCRIPT_DIR/app-bundle-name"
+fi
+case "$APP_BUNDLE_NAME" in
+    SnapGet) APP_DATA_NAME="imagesearch";;
+    SnapGet-dev) APP_DATA_NAME="imagesearch-dev";;
+    *) echo "Error: Unsupported SnapGet bundle: $APP_BUNDLE_NAME" >&2; exit 1;;
+esac
+APP_PATH="/Applications/$APP_BUNDLE_NAME.app"
 
 if [[ ! -d "$APP_PATH" ]]; then
-    echo "Warning: InstantShare.app not found in /Applications." | tee -a "$POSTINSTALL_LOG" >&2
+    echo "Warning: $APP_BUNDLE_NAME.app not found in /Applications." | tee -a "$POSTINSTALL_LOG" >&2
     echo "The LaunchAgent will be installed on next app installation." | tee -a "$POSTINSTALL_LOG" >&2
     exit 0
 fi
@@ -69,11 +79,12 @@ fi
 if [[ -n "$CONSOLE_USER_HOME" ]] && [[ -f "$LAUNCH_AGENT_SRC" ]]; then
     LAUNCH_AGENTS_DIR="$CONSOLE_USER_HOME/Library/LaunchAgents"
     LAUNCH_AGENT_DEST="$LAUNCH_AGENTS_DIR/net.boldman.ausearch.instantshare.plist"
-    SNAPGET_LOG_DIR="$CONSOLE_USER_HOME/Library/Application Support/net.boldman/imagesearch/SnapGet/logs"
+    SNAPGET_LOG_DIR="$CONSOLE_USER_HOME/Library/Application Support/net.boldman/$APP_DATA_NAME/$APP_BUNDLE_NAME/logs"
     # Create data directories as the user so a fresh install leaves no root-owned parents.
     /usr/bin/sudo -u "$CONSOLE_USER" /bin/mkdir -p "$SNAPGET_LOG_DIR"
     /bin/mkdir -p "$LAUNCH_AGENTS_DIR"
     /bin/cp -f "$LAUNCH_AGENT_SRC" "$LAUNCH_AGENT_DEST"
+    /usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 $APP_PATH/Contents/MacOS/$APP_BUNDLE_NAME" "$LAUNCH_AGENT_DEST"
     # launchd needs absolute paths; it does not expand a home directory placeholder.
     /usr/bin/plutil -replace StandardOutPath -string "$SNAPGET_LOG_DIR/launchagent.log" "$LAUNCH_AGENT_DEST"
     /usr/bin/plutil -replace StandardErrorPath -string "$SNAPGET_LOG_DIR/launchagent.log" "$LAUNCH_AGENT_DEST"

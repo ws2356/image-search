@@ -26,6 +26,7 @@ class TestSnapGetPreinstall(unittest.TestCase):
         self.agents = self.root / "agents"
         self.agents.mkdir()
         self.executable = self.root / "SnapGet.app/Contents/MacOS/SnapGet"
+        self.dev_executable = self.root / "SnapGet-dev.app/Contents/MacOS/SnapGet-dev"
         self.environment = {
             **os.environ,
             "FIXTURE_AGENTS": str(self.agents),
@@ -36,8 +37,11 @@ class TestSnapGetPreinstall(unittest.TestCase):
             'PREINSTALL_LOG="/tmp/instantshare-pkg-preinstall.log"',
             f"PREINSTALL_LOG={shlex.quote(str(self.root / 'preinstall.log'))}",
         ).replace(
-            "'^/Applications/SnapGet[.]app/Contents/MacOS/SnapGet([[:space:]]|$)'",
-            shlex.quote("^" + re.escape(str(self.executable)) + "([[:space:]]|$)"),
+            "'^/Applications/SnapGet(-dev)?[.]app/Contents/MacOS/SnapGet(-dev)?([[:space:]]|$)'",
+            shlex.quote(
+                "^(" + re.escape(str(self.executable)) + "|"
+                + re.escape(str(self.dev_executable)) + ")([[:space:]]|$)"
+            ),
         ).replace(
             "/bin/ps -axo uid=", "fixture_users"
         ).replace(
@@ -105,9 +109,11 @@ fixture_launchctl() {
     def test_unloads_all_agents_before_stopping_receivers(self) -> None:
         for uid in (501, 502):
             (self.agents / str(uid)).touch()
-        receivers = [self.start_receiver(), self.start_receiver()]
+        receivers = [
+            self.start_receiver(), self.start_receiver(),
+            self.start_receiver(name="SnapGet-dev.app/Contents/MacOS/SnapGet-dev"),
+        ]
         other_app = self.start_receiver(name="AuSearch")
-        dev_app = self.start_receiver(name="SnapGet-dev.app/Contents/MacOS/SnapGet-dev")
 
         result = self.install()
 
@@ -116,7 +122,6 @@ fixture_launchctl() {
         for receiver in receivers:
             self.assertEqual(receiver.wait(timeout=5), 0)
         self.assertIsNone(other_app.poll())
-        self.assertIsNone(dev_app.poll())
 
     def test_fresh_install_without_agent_or_process_succeeds(self) -> None:
         result = self.install()
@@ -179,8 +184,6 @@ class TestSnapGetPackageScripts(unittest.TestCase):
     def test_package_contains_executable_preinstall_and_postinstall(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            app = root / "SnapGet.app"
-            app.mkdir()
             pkgbuild = root / "pkgbuild"
             pkgbuild.write_text(
                 f"#!{sys.executable}\n"
@@ -189,22 +192,28 @@ class TestSnapGetPackageScripts(unittest.TestCase):
                 "for name in ('preinstall', 'postinstall'):\n"
                 "    script = scripts / name\n"
                 "    assert script.is_file() and os.access(script, os.X_OK)\n"
+                "app = pathlib.Path(sys.argv[sys.argv.index('--component') + 1])\n"
+                "assert (scripts / 'app-bundle-name').read_text().strip() == app.stem\n"
                 "pathlib.Path(sys.argv[-1]).touch()\n",
                 encoding="utf-8",
             )
             pkgbuild.chmod(0o755)
 
-            result = subprocess.run(
-                ["/bin/bash", str(SCRIPTS / "package_pkg.sh"),
-                 "--app-path", str(app), "--identity", "Fixture Installer"],
-                env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]},
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
+            for app_name in ("SnapGet", "SnapGet-dev"):
+                with self.subTest(app_name=app_name):
+                    app = root / f"{app_name}.app"
+                    app.mkdir()
+                    result = subprocess.run(
+                        ["/bin/bash", str(SCRIPTS / "package_pkg.sh"),
+                         "--app-path", str(app), "--identity", "Fixture Installer"],
+                        env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"]},
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
 
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue(app.with_suffix(".pkg").exists())
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertTrue(app.with_suffix(".pkg").exists())
 
 
 if __name__ == "__main__":

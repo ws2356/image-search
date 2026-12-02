@@ -125,5 +125,42 @@ class TestFrozenIndexEntrypoint(unittest.TestCase):
         server_main.main.assert_not_called()
 
 
+class TestSnapGetBundleContract(unittest.TestCase):
+    def test_each_flavor_declares_its_actual_executable(self):
+        spec = REPO_ROOT / "dt_image_search/DTImageSearch_InstantShare.spec"
+        hooks = types.ModuleType("PyInstaller.utils.hooks")
+        hooks.collect_data_files = lambda *args, **kwargs: []
+        hooks.copy_metadata = lambda *args: []
+        hooks.collect_all = lambda *args: ([], [], [])
+        for build_type, app_name in (("prod", "SnapGet"), ("dev", "SnapGet-dev")):
+            with self.subTest(build_type=build_type), tempfile.TemporaryDirectory() as temp:
+                executable = Mock()
+                bundle = Mock()
+                spec_globals = {
+                    "Analysis": lambda *args, **kwargs: types.SimpleNamespace(
+                        scripts=[], pure=[], binaries=[], datas=kwargs["datas"],
+                    ),
+                    "PYZ": Mock(),
+                    "EXE": executable,
+                    "COLLECT": Mock(),
+                    "BUNDLE": bundle,
+                }
+                with (
+                    _temporary_modules({
+                        "PyInstaller": types.ModuleType("PyInstaller"),
+                        "PyInstaller.utils": types.ModuleType("PyInstaller.utils"),
+                        "PyInstaller.utils.hooks": hooks,
+                    }),
+                    patch.object(sys, "path", sys.path.copy()),
+                    patch.dict("os.environ", {"DTIS_BUILD_TYPE": build_type}),
+                    patch("tempfile.mkdtemp", return_value=temp),
+                ):
+                    exec(compile(spec.read_text(), str(spec), "exec"), spec_globals)
+                self.assertEqual(executable.call_args.kwargs["name"], app_name)
+                options = bundle.call_args.kwargs
+                self.assertEqual(options["name"], app_name + ".app")
+                self.assertEqual(options["info_plist"]["CFBundleExecutable"], app_name)
+
+
 if __name__ == "__main__":
     unittest.main()

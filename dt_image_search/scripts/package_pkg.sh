@@ -64,6 +64,8 @@ for script_name in preinstall postinstall; do
     cp "$SCRIPT_DIR/pkg_scripts/$script_name" "$PKG_SCRIPTS/"
     chmod +x "$PKG_SCRIPTS/$script_name"
 done
+# Installer scripts run from a temporary directory and cannot infer the payload name.
+printf '%s\n' "$APP_BUNDLE_NAME" > "$PKG_SCRIPTS/app-bundle-name"
 
 # ── Flat component package ─────────────────────────────────────────────────────
 # pkgbuild --component with --install-location creates a flat component package

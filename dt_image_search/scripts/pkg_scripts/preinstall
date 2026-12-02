@@ -6,7 +6,8 @@ set -euo pipefail
 
 PREINSTALL_LOG="/tmp/instantshare-pkg-preinstall.log"
 LABEL="net.boldman.ausearch.instantshare"
-PROCESS_PATTERN='^/Applications/SnapGet[.]app/Contents/MacOS/SnapGet([[:space:]]|$)'
+# Both flavors share the extension socket and login agent; stop either receiver.
+PROCESS_PATTERN='^/Applications/SnapGet(-dev)?[.]app/Contents/MacOS/SnapGet(-dev)?([[:space:]]|$)'
 
 log() {
     echo "$*" | /usr/bin/tee -a "$PREINSTALL_LOG"

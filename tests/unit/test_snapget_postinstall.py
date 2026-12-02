@@ -22,12 +22,15 @@ LABEL = "net.boldman.ausearch.instantshare"
 
 @unittest.skipUnless(sys.platform == "darwin", "Uses macOS plutil")
 class TestSnapGetPostinstall(unittest.TestCase):
+    app_name = "SnapGet"
+    build_type = "prod"
+
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.user_home = self.root / "User Home & Data"
-        self.app_path = self.root / "SnapGet.app"
+        self.app_path = self.root / f"{self.app_name}.app"
         self.source = self.app_path / "Contents/Resources" / f"{LABEL}.plist"
         self.source.parent.mkdir(parents=True)
         self.source.write_bytes(
@@ -36,7 +39,7 @@ class TestSnapGetPostinstall(unittest.TestCase):
         self.destination = self.user_home / "Library/LaunchAgents" / f"{LABEL}.plist"
         with patch.object(dts_fs.Path, "home", return_value=self.user_home), \
              patch.object(dts_fs.sys, "platform", "darwin"), \
-             patch.object(dts_fs, "get_build_type", return_value="prod"), \
+             patch.object(dts_fs, "get_build_type", return_value=self.build_type), \
              patch.object(dts_fs, "get_desktop_app", return_value=DesktopApp.SNAP_GET):
             self.log_dir = (
                 dts_fs.get_app_data_base_path() / dts_fs.get_app_private_name() / "logs"
@@ -46,6 +49,7 @@ class TestSnapGetPostinstall(unittest.TestCase):
             **os.environ,
             "FIXTURE_HOME": str(self.user_home),
             "FIXTURE_LOG_FILE": str(self.log_file),
+            "FIXTURE_APPLICATIONS": str(self.root),
         }
 
         # Keep real filesystem and plist operations; substitute OS identity and launchd.
@@ -83,8 +87,8 @@ fixture_launchctl() {{
         replacements = {
             'POSTINSTALL_LOG="/tmp/instantshare-pkg-postinstall.log"':
                 f"POSTINSTALL_LOG={shlex.quote(str(self.root / 'postinstall.log'))}",
-            'APP_PATH="/Applications/SnapGet.app"':
-                f"APP_PATH={shlex.quote(str(self.app_path))}",
+            'APP_PATH="/Applications/$APP_BUNDLE_NAME.app"':
+                'APP_PATH="$FIXTURE_APPLICATIONS/$APP_BUNDLE_NAME.app"',
             'CONSOLE_USER=""': 'CONSOLE_USER="fixture"',
             'stat -f "%Su" /dev/console': "fixture_stat",
             "/usr/bin/dscl": "fixture_dscl",
@@ -97,6 +101,7 @@ fixture_launchctl() {{
             script = script.replace(original, replacement)
         self.script = self.root / "postinstall"
         self.script.write_text(stubs + script, encoding="utf-8")
+        (self.root / "app-bundle-name").write_text(self.app_name + "\n", encoding="utf-8")
 
     def install(self) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -116,7 +121,7 @@ fixture_launchctl() {{
         installed = plistlib.loads(self.destination.read_bytes())
         self.assertEqual(
             installed["ProgramArguments"],
-            ["/Applications/SnapGet.app/Contents/MacOS/SnapGet"],
+            [str(self.app_path / "Contents/MacOS" / self.app_name)],
         )
         self.assertEqual(self.log_dir.stat().st_uid, os.getuid())
         bundled = plistlib.loads(self.source.read_bytes())
@@ -132,6 +137,17 @@ fixture_launchctl() {{
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.destination.exists())
         self.assertFalse(self.log_file.exists())
+
+    def test_invalid_bundle_name_prevents_installation(self) -> None:
+        (self.root / "app-bundle-name").write_text("../Other\n", encoding="utf-8")
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.destination.exists())
+
+
+class TestSnapGetDevPostinstall(TestSnapGetPostinstall):
+    app_name = "SnapGet-dev"
+    build_type = "dev"
 
 
 if __name__ == "__main__":

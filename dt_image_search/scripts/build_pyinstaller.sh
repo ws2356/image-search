@@ -110,6 +110,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
         echo "Expected binary not found: $main_bin"
         exit 1
     fi
+    declared_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app_path/Contents/Info.plist")"
+    if [[ "$declared_executable" != "$app_name" ]]; then
+        echo "CFBundleExecutable is '$declared_executable', but the packaged executable is '$app_name'."
+        exit 1
+    fi
 
     if [[ "$product" == "snapget" ]]; then
         # Build and embed Share Extension
