@@ -1,0 +1,10 @@
+# Purpose: Isolate the mobile shell and browser UI dependency graphs.
+# Author: GPT-6 (Codex)
+# Created: 2026-12-05
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  core-js: false
+  core-js-pure: false
+  esbuild: true

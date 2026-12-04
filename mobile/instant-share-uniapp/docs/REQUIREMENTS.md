@@ -6,7 +6,7 @@ Created: 2026-12-04
 
 # InstantShare / SnapGet 跨平台移动端需求
 
-状态：待 review；本轮仅整理需求与方案，尚未开始实现。
+状态：已于 2026-12-05 获授权开始实施；按功能优先、最后接入 Vant 的方案执行，实际验证进度见 [实施记录](./IMPLEMENTATION_STATUS.md)。
 
 ## 产品与范围
 

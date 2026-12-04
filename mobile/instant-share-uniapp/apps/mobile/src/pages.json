@@ -1,0 +1,9 @@
+{
+  "pages": [
+    {
+      "path": "pages/index",
+      "style": { "navigationStyle": "custom", "disableScroll": true }
+    }
+  ],
+  "globalStyle": { "navigationBarTitleText": "SnapGet" }
+}

@@ -4,9 +4,9 @@ Author: GPT-5 (Codex)
 Created: 2026-12-04
 -->
 
-# uni-app 实现方案（待 review）
+# uni-app 实现方案
 
-本方案尚未实施。需求见 [REQUIREMENTS.md](./REQUIREMENTS.md)；通过 review 后再搭建工程、安装依赖和编写代码。
+用户已于 2026-12-05 授权按本方案开始实施。需求见 [REQUIREMENTS.md](./REQUIREMENTS.md)，任务与实际验证见 [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)；相对独立的任务分别提交。
 
 ## 1. 技术路线
 
@@ -107,7 +107,7 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 - Android 优先用模拟器验证系统分享、返回键、安全区及 release APK 安装运行；受设备或系统限制的项目补充真机/人工测试；iOS 验证主应用和独立扩展，不能以网页预览代替。
 - 分别用单个文本、链接、图片、普通文件和混合多项清单进入接收流程，确认全部留在同一卡片列表页面，且每项独立操作。
 
-本次 review 重点：是否接受先以最简 Vue 页面完成 App 功能验收、最后在同一内置 WebView 中接入 Vant；手机发送类型沿用现有 PC 能力，以及 iOS 保留独立原生分享扩展。通过后再实施。
+已确认按先功能、后 Vant 的顺序实施；采用同一内置 WebView 承载最简页面和最终 Vant 页面，手机发送类型沿用现有 PC 能力，iOS 保留独立原生分享扩展。原生插件和打包路径仍需在阶段 1 以实际构建验证。
 
 ## 7. 模拟器优先的调试与自动化
 

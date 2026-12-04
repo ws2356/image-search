@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["vite/client"],
+    "paths": { "@snapget/core": ["./packages/core/src/index.ts"] }
+  },
+  "include": ["apps/ui/src/**/*.ts", "apps/ui/src/**/*.vue", "packages/core/src/**/*.ts", "tests/**/*.ts"]
+}

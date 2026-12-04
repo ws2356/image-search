@@ -1,0 +1,44 @@
+<!--
+Purpose: Use the nvue real-time WebView channel for the offline DOM interface.
+Author: GPT-6 (Codex)
+Created: 2026-12-05
+-->
+<template>
+  <view class="container">
+    <web-view ref="content" class="container" src="/hybrid/html/index.html" @onPostMessage="onMessage" />
+  </view>
+</template>
+
+<script>
+import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
+
+export default {
+  methods: {
+    onMessage(event) {
+      const messages = event.detail?.data;
+      for (const message of Array.isArray(messages) ? messages : [messages]) {
+        let request;
+        try {
+          request = parseBridgeRequest(message);
+        } catch {
+          continue;
+        }
+        const response = request.method === "status"
+          ? { version: BRIDGE_VERSION, id: request.id, ok: true, result: {
+              available: false,
+              platform: uni.getSystemInfoSync().platform,
+              message: "WebView 实时桥已连接；原生传输模块尚未接入。",
+            } }
+          : { version: BRIDGE_VERSION, id: request.id, ok: false, error: {
+              code: "UNAVAILABLE", message: "原生能力尚未接入",
+            } };
+        this.$refs.content.evalJS(`window.SnapGetReceive(${JSON.stringify(response)})`);
+      }
+    },
+  },
+};
+</script>
+
+<style>
+.container { flex: 1; }
+</style>

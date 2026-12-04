@@ -1,0 +1,33 @@
+{
+  "name": "SnapGet",
+  "appid": "",
+  "description": "Local network sharing",
+  "versionName": "0.1.0",
+  "versionCode": "1",
+  "vueVersion": "3",
+  "app-plus": {
+    "usingComponents": true,
+    "nvueCompiler": "uni-app",
+    "renderer": "auto",
+    "modules": {},
+    "distribute": {
+      "android": {
+        "minSdkVersion": 26,
+        "targetSdkVersion": 36,
+        "permissions": [
+          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+          "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+          "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+          "<uses-permission android:name=\"android.permission.CHANGE_WIFI_MULTICAST_STATE\"/>"
+        ]
+      },
+      "ios": {
+        "deploymentTarget": "15.0",
+        "privacyDescription": {
+          "NSLocalNetworkUsageDescription": "发现并连接局域网中的 SnapGet 电脑。",
+          "NSCameraUsageDescription": "扫描电脑上的 SnapGet 分享二维码。"
+        }
+      }
+    }
+  }
+}

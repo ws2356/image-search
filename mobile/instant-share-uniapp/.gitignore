@@ -1,0 +1,15 @@
+# Purpose: Keep generated mobile resources and machine configuration out of source control.
+# Author: GPT-6 (Codex)
+# Created: 2026-12-05
+node_modules/
+dist/
+unpackage/
+apps/mobile/src/hybrid/html/
+.env.local
+native/android/.gradle/
+native/android/**/build/
+native/android/local.properties
+*.keystore
+*.jks
+*.mobileprovision
+*.p12
