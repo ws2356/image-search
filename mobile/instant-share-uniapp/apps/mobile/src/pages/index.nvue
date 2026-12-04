@@ -10,7 +10,7 @@ Created: 2026-12-05
 </template>
 
 <script>
-import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
+import { BRIDGE_VERSION, parseBridgeRequest, parseShareLink } from "@snapget/core";
 
 export default {
   methods: {
@@ -23,17 +23,44 @@ export default {
         } catch {
           continue;
         }
-        const response = request.method === "status"
-          ? { version: BRIDGE_VERSION, id: request.id, ok: true, result: {
-              available: false,
-              platform: uni.getSystemInfoSync().platform,
-              message: "WebView 实时桥已连接；原生传输模块尚未接入。",
-            } }
-          : { version: BRIDGE_VERSION, id: request.id, ok: false, error: {
-              code: "UNAVAILABLE", message: "原生能力尚未接入",
-            } };
-        this.$refs.content.evalJS(`window.SnapGetReceive(${JSON.stringify(response)})`);
+        if (request.method === "status") {
+          this.reply(request.id, true, {
+            available: false,
+            platform: uni.getSystemInfoSync().platform,
+            message: "WebView 实时桥已连接；原生传输模块尚未接入。",
+          });
+        } else if (request.method === "scanShareLink") {
+          uni.scanCode({
+            onlyFromCamera: true,
+            scanType: ["qrCode"],
+            success: (result) => {
+              try {
+                this.reply(request.id, true, parseShareLink(result.result));
+              } catch {
+                this.reply(request.id, false, {
+                  code: "INVALID_SHARE_LINK",
+                  message: "二维码不是有效的 SnapGet 分享链接。",
+                });
+              }
+            },
+            fail: () => this.reply(request.id, false, {
+              code: "SCAN_FAILED",
+              message: "二维码扫描已取消或无法启动。",
+            }),
+          });
+        } else {
+          this.reply(request.id, false, {
+            code: "UNAVAILABLE",
+            message: "原生传输模块尚未接入。",
+          });
+        }
       }
+    },
+    reply(id, ok, value) {
+      const response = ok
+        ? { version: BRIDGE_VERSION, id, ok: true, result: value }
+        : { version: BRIDGE_VERSION, id, ok: false, error: value };
+      this.$refs.content.evalJS(`window.SnapGetReceive(${JSON.stringify(response)})`);
     },
   },
 };
