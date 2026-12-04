@@ -17,10 +17,10 @@ Created: 2026-12-05
 
 | 独立任务 | 实现进度 | 验证 |
 | --- | --- | --- |
-| 最简 workspace、离线 UI 与 uni-app 容器 | 资源工程完成 | `pnpm typecheck`、33 项测试、`pnpm build` 通过；原生运行待验证 |
-| PC 链接与接收清单契约 | 已实现纯 Core 解析及异常输入校验 | `pnpm typecheck`、33 项测试通过；真实 PC 链路待原生能力可用后验证 |
+| 最简 workspace、离线 UI 与 uni-app 容器 | 资源工程完成 | `pnpm typecheck`、40 项测试、`pnpm build` 通过；原生运行待验证 |
+| PC 链接与接收清单契约 | 已实现纯 Core 解析及异常输入校验 | `pnpm typecheck`、40 项测试通过；真实 PC 链路待原生能力可用后验证 |
 | 扫描 PC 分享二维码 | 已接入 uni-app 扫码桥及 SnapGet 分享链接识别 | `pnpm typecheck`、`pnpm build` 通过；相机实机操作待 App 原生基座验证 |
-| 统一接收列表状态逻辑 | 已实现单项/多项共用模型、逐项重试、取消和进度汇总 | `pnpm typecheck`、33 项测试通过；真实下载仍待原生能力可用后验证 |
+| 统一接收列表状态逻辑 | 已实现单项/多项共用模型、逐项重试、取消和进度汇总 | `pnpm typecheck`、40 项测试通过；真实下载仍待原生能力可用后验证 |
 | 手机发送与信任状态机 | 待实施 | 待单元及真实 PC 模块兼容验证 |
 | Android 信任密码协议 | 已实现 Java 模块、Gradle wrapper 和真实 PC 兼容测试入口 | 11 项 JVM 测试通过，含现有 PC 模块生成的向量和 RFC 7748 固定向量；App 装载待 SDK 验证 |
 | 原生证书身份格式与 TLS 固定公钥 | 已实现 UUID 扩展、DER 会话签名、单连接 TLS 公钥校验 | 合计 21 项 JVM 测试通过；包含真实 PC 验签、真实本地 HTTPS 成功及错误公钥失败；Keystore 与 App 装载待验证 |
@@ -37,7 +37,8 @@ Created: 2026-12-05
 - `pnpm build` 成功产出 `dist/ui`、内置 HTML / JS / CSS 和 `apps/mobile/dist/build/app`，包含 nvue 页面资源；这不代表 APK 已生成。
 - 官方 WebView SDK 1.5.8 已内置，代码正文与上游下载内容的 SHA-256 一致，运行时无需 CDN。
 - 类型检查覆盖 UI、Core 和测试；nvue 容器由 uni-app 资源编译检查，尚未经手机运行验证。
-- `doctor` 会因缺少离线 SDK、App ID / AppKey 和完整 Xcode 返回失败，并输出各自缺项；未把这些缺项隐藏为成功。
+- `pnpm run doctor` 会因缺少离线 SDK、App ID / AppKey 和完整 Xcode 返回失败，并输出各自缺项；需带 `run`，避免与 pnpm 11 自带的 `doctor` 命令冲突。
+- Vitest 配置在 Vite 最终配置阶段连接一个不监听端口的 HTTP server，避免 Vite 5.2 在纯测试中尝试监听热更新端口；40 项测试在沙箱内通过，无端口权限错误。
 
 ## 原生协议验证
 

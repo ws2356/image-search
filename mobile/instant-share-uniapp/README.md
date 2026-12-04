@@ -13,7 +13,7 @@ uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue 页面 + 原生能力。先�
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm doctor
+pnpm run doctor
 pnpm dev
 pnpm typecheck
 pnpm test

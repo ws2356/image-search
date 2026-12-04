@@ -4,8 +4,15 @@
  * Created: 2026-12-05
  */
 import { defineConfig } from "vitest/config";
+import { createServer } from "node:http";
 
 export default defineConfig({
-  server: { hmr: false },
+  plugins: [{
+    name: "snapget-test-server",
+    enforce: "post",
+    configResolved(config) {
+      config.server.hmr = { server: createServer() };
+    },
+  }],
   test: { include: ["tests/**/*.test.ts"] },
 });
