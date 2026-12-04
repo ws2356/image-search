@@ -47,6 +47,33 @@ export interface ShareManifest {
   files: ManifestEntry[];
 }
 
+export type ReceiveItemStatus = "pending" | "downloading" | "completed" | "failed" | "canceled";
+
+export interface ReceiveItem extends ManifestEntry {
+  status: ReceiveItemStatus;
+  errorMessage?: string;
+}
+
+export interface ReceiveSession {
+  items: ReceiveItem[];
+  canceled: boolean;
+}
+
+export type ReceiveEvent =
+  | { type: "start"; index: number }
+  | { type: "complete"; index: number }
+  | { type: "fail"; index: number; message: string }
+  | { type: "cancel" };
+
+export interface ReceiveProgress {
+  total: number;
+  completed: number;
+  downloading: number;
+  failed: number;
+  pending: number;
+  canceled: number;
+}
+
 /** Reject malformed messages before they reach the native dispatcher. */
 export function parseBridgeRequest(value: unknown): BridgeRequest {
   if (!value || typeof value !== "object") throw new Error("Invalid bridge request");
@@ -147,6 +174,67 @@ export function parseShareManifest(value: unknown): ShareManifest {
   });
 
   return { fileCount, files };
+}
+
+/** Initialize inline entries as ready and downloadable entries as pending. */
+export function createReceiveSession(manifest: ShareManifest): ReceiveSession {
+  return {
+    canceled: false,
+    items: manifest.files.map((entry) => ({
+      ...entry,
+      status: entry.type === "file" ? "pending" : "completed",
+    })),
+  };
+}
+
+/** Apply one legal download transition without mutating the prior session. */
+export function transitionReceiveSession(
+  session: ReceiveSession,
+  event: ReceiveEvent,
+): ReceiveSession {
+  if (event.type === "cancel") {
+    if (session.canceled) return session;
+    return {
+      canceled: true,
+      items: session.items.map((item) =>
+        item.status === "pending" || item.status === "downloading"
+          ? { ...item, status: "canceled", errorMessage: undefined }
+          : item,
+      ),
+    };
+  }
+  if (session.canceled) throw new Error("Receive session is canceled");
+
+  const itemIndex = session.items.findIndex((item) => item.index === event.index);
+  if (itemIndex < 0) throw new Error("Unknown receive item");
+  const item = session.items[itemIndex];
+  let updated: ReceiveItem;
+
+  if (event.type === "start" && (item.status === "pending" || item.status === "failed")) {
+    updated = { ...item, status: "downloading", errorMessage: undefined };
+  } else if (event.type === "complete" && item.status === "downloading") {
+    updated = { ...item, status: "completed", errorMessage: undefined };
+  } else if (event.type === "fail" && item.status === "downloading") {
+    updated = { ...item, status: "failed", errorMessage: event.message };
+  } else {
+    throw new Error(`Invalid receive transition: ${item.status} -> ${event.type}`);
+  }
+
+  const items = [...session.items];
+  items[itemIndex] = updated;
+  return { ...session, items };
+}
+
+/** Count each item status for a compact aggregate progress display. */
+export function getReceiveProgress(session: ReceiveSession): ReceiveProgress {
+  return session.items.reduce<ReceiveProgress>((progress, item) => {
+    progress.total += 1;
+    progress[item.status === "completed" ? "completed" :
+      item.status === "downloading" ? "downloading" :
+        item.status === "failed" ? "failed" :
+          item.status === "canceled" ? "canceled" : "pending"] += 1;
+    return progress;
+  }, { total: 0, completed: 0, downloading: 0, failed: 0, pending: 0, canceled: 0 });
 }
 
 function parsePort(value: string | null): number {
