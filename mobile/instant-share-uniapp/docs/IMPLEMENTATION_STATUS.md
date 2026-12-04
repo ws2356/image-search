@@ -29,6 +29,7 @@ Created: 2026-12-05
 
 ## 资源工程验证
 
+- 扫码模块及 Android 相机权限已声明；URL 解析留在 DOM 页面，nvue 只返回扫描字符串。桥请求不再依赖 `crypto.randomUUID`，扫码有独立超时，页面销毁会拒绝未完成请求；40 项测试、类型检查和资源构建通过。
 - `pnpm install` 已生成独立 workspace 锁文件；按 pnpm 11 的 `allowBuilds` 仅允许 esbuild 构建脚本，禁用不需要的 core-js 构建脚本。
 - `pnpm build` 成功产出 `dist/ui`、内置 HTML / JS / CSS 和 `apps/mobile/dist/build/app`，包含 nvue 页面资源；这不代表 APK 已生成。
 - 官方 WebView SDK 1.5.8 已内置，代码正文与上游下载内容的 SHA-256 一致，运行时无需 CDN。

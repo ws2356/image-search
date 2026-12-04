@@ -10,9 +10,12 @@ Created: 2026-12-05
 </template>
 
 <script>
-import { BRIDGE_VERSION, parseBridgeRequest, parseShareLink } from "@snapget/core";
+import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
 
 export default {
+  data() {
+    return { scanning: false };
+  },
   methods: {
     onMessage(event) {
       const messages = event.detail?.data;
@@ -30,23 +33,24 @@ export default {
             message: "WebView 实时桥已连接；原生传输模块尚未接入。",
           });
         } else if (request.method === "scanShareLink") {
+          if (this.scanning) {
+            this.reply(request.id, false, {
+              code: "SCAN_BUSY", message: "请先结束当前二维码扫描。",
+            });
+            continue;
+          }
+          this.scanning = true;
           uni.scanCode({
             onlyFromCamera: true,
             scanType: ["qrCode"],
             success: (result) => {
-              try {
-                this.reply(request.id, true, parseShareLink(result.result));
-              } catch {
-                this.reply(request.id, false, {
-                  code: "INVALID_SHARE_LINK",
-                  message: "二维码不是有效的 SnapGet 分享链接。",
-                });
-              }
+              this.reply(request.id, true, { text: result.result });
             },
             fail: () => this.reply(request.id, false, {
               code: "SCAN_FAILED",
               message: "二维码扫描已取消或无法启动。",
             }),
+            complete: () => { this.scanning = false; },
           });
         } else {
           this.reply(request.id, false, {
@@ -57,6 +61,7 @@ export default {
       }
     },
     reply(id, ok, value) {
+      if (!this.$refs.content) return;
       const response = ok
         ? { version: BRIDGE_VERSION, id, ok: true, result: value }
         : { version: BRIDGE_VERSION, id, ok: false, error: value };

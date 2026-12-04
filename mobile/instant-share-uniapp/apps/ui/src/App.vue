@@ -5,7 +5,7 @@ Created: 2026-12-05
 -->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
-import type { NativeStatus, ShareLink } from "@snapget/core";
+import { parseShareLink, type NativeStatus, type ShareLink } from "@snapget/core";
 import { NativeBridge } from "./native";
 
 const bridge = new NativeBridge();
@@ -29,7 +29,8 @@ async function scanShareLink() {
   scannedLink.value = undefined;
   scanning.value = true;
   try {
-    scannedLink.value = await bridge.request<ShareLink>("scanShareLink");
+    const result = await bridge.request<{ text: string }>("scanShareLink", {}, 300_000);
+    scannedLink.value = parseShareLink(result.text);
   } catch (reason) {
     scanError.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
