@@ -73,9 +73,9 @@ tests/                协议兼容和状态机测试
 
 | 脚本 | 用途 |
 | --- | --- |
-| `doctor.sh` | 检查 Node/pnpm、HBuilderX CLI、Java、Android SDK/ADB、原生 SDK 配置；iOS 检查 Xcode |
+| `doctor.sh` | 检查 Node/pnpm、HBuilderX CLI、Java、Android SDK/ADB、Emulator、可用 AVD、原生 SDK 配置；iOS 检查 Xcode |
 | `dev.sh` | 启动本地 Vant UI 开发环境 |
-| `debug-android.sh` | 构建/连接包含原生插件的调试基座，选择 ADB 设备，运行 App 并输出日志 |
+| `debug-android.sh` | 优先选择或启动 Android AVD，等待设备可用；构建/连接包含原生插件的调试基座，运行 App 并输出日志；支持指定 AVD 或 ADB 设备及真机 |
 | `build.sh` | 构建 Vant 本地资源与 uni-app App 资源，校验资源路径和插件配置 |
 | `package-android.sh` | 调用配置好的原生发行构建，产出 APK / AAB；区分 debug / release 并验证签名配置 |
 | `debug-ios.sh` | 启动配置好的 iOS 调试工程/基座 |
@@ -85,10 +85,10 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 
 ## 6. 实施顺序与验收
 
-1. **兼容性闭环**：初始化最小 workspace、主题、WebView 与插件；Android 真机验证实时桥接、发现现有 PC、PIN 配对、签名及 TLS 传输，并验证本地 APK 构建。若技术路线不成立，先反馈具体障碍再调整。
+1. **兼容性闭环**：初始化最小 workspace、主题、WebView 与插件；优先使用 Android 模拟器验证实时桥接、发现现有 PC、PIN 配对、签名及 TLS 传输，并验证本地 APK 构建。先排查模拟器限制并尝试适用工具，仍无法完成的项目交由人工测试；若技术路线本身不成立，先反馈具体障碍再调整。
 2. **Android 功能**：完成双向分享、系统入口、卡片、信任管理、取消与清理；补齐打包和调试脚本。
 3. **iOS 适配**：接入 iOS 原生能力、分享扩展、链接及权限；验证同一 PC 的双向传输。
-4. **交付验收**：补充 README；检查锁文件、签名配置及 Android release 产物；记录真机联调结果与尚未完成的验证。
+4. **交付验收**：补充 README；检查锁文件、签名配置及 Android release 产物；分别记录模拟器、真机和人工测试结果，以及尚未完成的验证。
 
 核心检查：
 
@@ -97,14 +97,42 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 - 校验证书 UUID/OID、签名 DER/Base64URL、信封与 `pairing_auth`；测试错误对端公钥被拒绝。
 - 覆盖多地址、二维码过期/取消、断网、部分失败、权限拒绝、取消后的迟到回调、冷热启动入口与临时文件清理。
 - 纯逻辑使用 Vitest；协议兼容使用真实 PC Python 模块和固定测试向量；网络、系统时钟等外部边界才替换测试依赖。
-- Android 真机验证系统分享、返回键、安全区及 release APK 安装运行；iOS 验证主应用和独立扩展，不能以网页预览代替。
+- Android 优先用模拟器验证系统分享、返回键、安全区及 release APK 安装运行；受设备或系统限制的项目补充真机/人工测试；iOS 验证主应用和独立扩展，不能以网页预览代替。
 - 分别用单个文本、链接、图片、普通文件和混合多项清单进入接收流程，确认全部留在同一卡片列表页面，且每项独立操作。
 
 本次 review 重点：是否接受 Vant 内置 WebView 路线、手机发送类型沿用现有 PC 能力，以及 iOS 保留独立原生分享扩展。通过后再实施。
+
+## 7. 模拟器优先的调试与自动化
+
+按以下顺序推进，不将界面操作困难直接转为人工任务：
+
+1. **现有工具**：使用 Emulator + ADB 启动、安装、打开分享链接、注入系统分享 Intent、截图、读取界面层级及日志；验证实际点击、输入和返回操作。App WebView 可按需启用调试，在开发环境使用已有浏览器自动化能力。
+2. **开源扩展**：现有工具不足时，按障碍选择工具并验证；优先固定版本、项目内记录使用方式，不同时引入多套功能重叠的框架。
+3. **人工测试**：仍无法自动完成时，给出具体操作步骤、预期结果、构建版本、已验证范围和障碍；人工优先复核该项目，不要求重新执行整套测试。
+
+| 候选工具 | 用途 | 使用条件 |
+| --- | --- | --- |
+| Mobile MCP（`mobile-next/mobile-mcp`） | 模拟器截图、界面树、点击/输入/滑动、启动 App 和链接 | 需要运行中的模拟器及 ADB；验证 Vant WebView 控件的可识别性 |
+| Maestro（`mobile-dev-inc/Maestro`） | 将已跑通的关键路径固化为可重复的界面测试；可选 MCP 操作 | 验证当前 Java/CLI 版本及混合页面支持；按需引入 |
+| Peekaboo（`openclaw/Peekaboo`） | 获取 SnapGet PC 弹窗截图、检查可访问性、点击和输入 | macOS 需要相应屏幕录制、辅助功能及输入权限；验证 pywebview 控件可识别性 |
+
+截至 2026-12-04，本机已有 Android Emulator 37.3.10、AVD `Medium_Phone_API_37.0`，ADB 服务可正常启动；本轮查询时没有运行中的模拟器。以上三种开源工具已查阅官方仓库，尚未安装或验证；已查阅 `plugin-management` 技能及插件目录，未发现已连接且可直接满足本项目界面自动化需求的工具，因此优先评估本地开源方案。
+
+模拟器联调需分别检查：
+
+- PC 的 HTTP/TLS 地址是否从模拟器可达，以及 mDNS/NSD 是否能发现宿主机或局域网中的 PC；按模拟器版本和网络配置实测。
+- 必要时使用仅限开发的地址配置验证后续配对与传输，明确标记其未覆盖自动发现；不改 PC 协议，不将测试地址做成正式功能。
+- 注入现有分享链接可验证领取与接收；真实相机扫描 PC 二维码单独验收，不能由链接注入代替。
+- 读取 PC PIN、操作弹窗和核对 PC 剪贴板/文件结果，优先使用可访问性或截图自动化；无法可靠完成时保留人工步骤。
+- 发布前对模拟器难以覆盖的真实相机、局域网环境和平台分享行为做针对性的真机/人工复核。
 
 ## 官方兼容性参考
 
 - Vant 官方 FAQ，“是否支持在 uni-app 中使用”：`https://github.com/youzan/vant/blob/main/packages/vant/docs/markdown/faq.zh-CN.md`。
 - uni-app 本地 WebView、消息通信和原生交互：`https://uniapp.dcloud.net.cn/component/web-view.html`。
 - uni-app HTML5+ 调用与逻辑层限制：`https://uniapp.dcloud.net.cn/tutorial/use-html5plus.html`。
+- Android Emulator 网络能力与版本说明：`https://developer.android.com/studio/run/emulator-networking`。
+- Mobile MCP：`https://github.com/mobile-next/mobile-mcp`。
+- Maestro：`https://github.com/mobile-dev-inc/Maestro`。
+- Peekaboo：`https://github.com/openclaw/Peekaboo`。
 - 以上资料于 2026-12-04 核对；插件打包路径须在阶段 1 以实际构建验证。
