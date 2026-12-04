@@ -1,0 +1,71 @@
+<!--
+Purpose: Define the mobile port's scope against the existing desktop contract.
+Author: GPT-5 (Codex)
+Created: 2026-12-04
+-->
+
+# InstantShare / SnapGet 跨平台移动端需求
+
+状态：待 review；本轮仅整理需求与方案，尚未开始实现。
+
+## 产品与范围
+
+- 在本目录使用 uni-app 实现 Android、iOS App，使用 Vant 组件库、pnpm 管理依赖；优先面向 Android 发布，前期尽量使用 Android 模拟器调试。
+- 对外品牌沿用 SnapGet；InstantShare 是工程及协议名称。
+- 手机与运行现有 SnapGet 的 PC 在局域网直接传输，无需账号或新增云端中转。
+- 以当前 PC 服务端实际行为为兼容基准，以现有 iOS 功能为迁移参考，新版截图作为视觉参考。
+
+## 功能清单
+
+| 模块 | 必需行为 |
+| --- | --- |
+| 首次使用 | 展示 PC 安装和双向分享说明；提供扫码入口；首次成功会话后进入设备管理首页 |
+| 手机发送入口 | 接收系统分享的文本、链接、单张/多张图片；Android 支持冷启动及运行中接收分享 |
+| 发现 PC | 浏览局域网设备，展示搜索中、无设备、发现结果；选择目标并显示设备名称和地址 |
+| 首次配对 | PC 显示 4 位 PIN，手机输入确认；支持输错重试与取消；成功后保存对端证书 |
+| 再次发送 | 复用已建立的信任免输 PIN；信任失效时回到配对流程，避免盲目重传已成功的内容 |
+| 手机 → PC | 文本及链接进入 PC 剪贴板；图片按 PC 配置保存或进入剪贴板；同会话顺序上传多图 |
+| PC → 手机入口 | App 内扫码，或处理现有分享链接；支持冷启动与运行中链接进入 |
+| PC → 手机接收 | 领取分享、获取清单、下载单文件/多文件；无论一项或多项，都进入同一个卡片列表页面；显示总进度和各项等待、下载中、成功、失败状态 |
+| 接收结果 | 文本、HTML、链接、图片和普通文件在统一卡片列表中按类型渲染；单项时列表仅含一张卡片，不打开单项专属全屏详情页；允许已完成项操作，部分失败不丢失已完成结果 |
+| 结果操作 | 文本/HTML 可复制与逐项分享；链接可复制、打开及逐项分享；图片/文件可逐项调用系统分享 |
+| 信任管理 | 列出已信任设备的名称、标识；删除本地信任后下次重新验证；不虚构在线状态或配对时间 |
+| 通用状态 | 连接中、传输中、成功、错误、重试、取消、完成退出；处理无网络、权限拒绝、失效二维码和对端退出 |
+| 数据清理 | 身份和信任持久化；传输状态保留于会话；临时文件在分享完成、取消或安全过期后清理 |
+
+## 必须保持的 PC 兼容契约
+
+- mDNS 服务为 `_instantshare._tcp.local.`，读取 TXT 的 `ip`、`port`、`tls_port`、`device_name`、`ver`；支持多地址回退与去重。
+- 使用 `/api/instant-share/v1` API 前缀：HTTP 进行 `trust/handshake`、`trust/apply`、`trust/confirm`；HTTPS 进行 `transfer/text`、`transfer/image`、`transfer/manifest`、`transfer/download/{index}`。这些传输接口使用 POST。
+- 保持 X25519、HKDF-SHA256、AES-256-GCM 信封、Base64URL 和 `pairing_auth` 的现有编码与计算方式；PIN 和扫码 `opt` 分别作为配对短密钥。
+- 持久化身份使用 P-256 证书与 `ecdsa-sha256` 会话签名，保留证书中的设备 UUID 扩展；不能误用其他路径中出现的 Ed25519 签名。
+- 保持 `X-Session-Id`、`X-Correlation-Id`、`X-Session-Signature`、`X-Session-Signature-Alg`、`X-Peer-Device-Id`，以及图片的文件名、总数等请求头。
+- HTTPS 校验配对所得对端公钥；使用应用层签名认证，不新增 TLS 客户端证书要求，不通过关闭证书校验实现连接。
+- 识别现有 `https://dl.boldman.net/share` 链接中的 `ips`、`p`、`sp`、`sid`、`opt`、`did`；HTTP 与 TLS 端口不能混用。
+- 遵守 PC 的领取、过期、取消、清单、文件索引和错误语义；无需升级或修改 PC 即可完成双向传输。
+
+## 视觉与工程要求
+
+- 参考 `ui-design/instant-share/screenshots/new` 的浅色背景、蓝色主操作、卡片、设备选择、PIN 和结果页布局；不复刻截图中的手机外框。
+- 设计 token 集中维护：颜色、字号、字体、间距、圆角、阴影、安全区和 Vant 变量映射；页面禁止散落品牌色等设计常量。
+- UI 与会话状态机、协议、原生能力、持久化分层；不把加密、网络或文件业务写进页面。
+- 在 `scripts/` 提供环境诊断、开发、Android 模拟器启动与调试、资源构建、APK/AAB 打包和 iOS 打包入口；兼容 ADB 真机，并在 README 说明前置条件。
+- 依赖版本与锁文件纳入版本控制；签名材料、密码和机器路径通过本地配置提供。
+- 调试优先使用模拟器和现有工具；操作界面遇到障碍时，优先寻找并验证开源 CLI、MCP 或 skill，以操作模拟器和 SnapGet PC 弹窗；仍无法完成的部分提供明确步骤交由人工测试。
+- 区分模拟器已验证、真机已验证和待人工测试的项目；局域网发现、真实相机扫码等能力按实际测试记录，不用注入链接或测试地址代替完整链路验收。
+
+## 已确认的边界
+
+- 手机 → PC 暂不支持普通文件、视频：现有 PC 上传接口只有文本和图片；不得显示发送成功或借图片接口冒充支持。
+- 现有 iOS 提取器最多接收 10 个分享项，首版发送沿用此限制；混合类型遵循文本优先、其次链接、否则图片的现行选择规则，并明确提示未发送项。
+- PC → 手机支持普通文件；接收 UI 始终为卡片列表，包括单项结果；保存到相册或文件目录通过系统分享面板逐项完成，不提供“全部分享”。
+- PIN 实际为 4 位：`trust_server.py` 中存在“6 位”的过时注释，以 `_generate_pin_code()` 的实现为准。
+- 不将浏览器端 WebRTC 作为原生 App 的默认传输方案；现有原生路径是 HTTP 信任协商及 HTTPS 传输。
+- 不扩展账号、云端传输、跨网穿透、备份、聊天、历史记录或设备改名等功能。
+
+## 核对来源
+
+- PC：`instant_sharing/{contracts,mdns,https_bootstrap,https_tls_server,trust_server,security,trust_crypto,qr_trigger_handler}.py`。
+- iOS：`mobile/instant-share/{App,ShareExtension}` 与 `mobile/ios-packages/InstantShareKit/Sources/{ISFromMobile,ISFromPC,ISDeviceManagement}`。
+- 身份及 TLS：`mobile/ios-packages/Common/Sources/Common/Services/{KeychainAppIdentityProvider,TlsTrustDelegate}.swift`。
+- 设计：新版截图及 `docs/superpowers/specs/2026-07-10-ios-file-card-receive-design.md`。
