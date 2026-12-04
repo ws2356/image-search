@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPOSITORY))
 
 from instant_sharing.security import X25519TrustSessionKeyResolver, compute_pairing_auth
 from instant_sharing.trust_crypto import AesGcmTrustSessionProtector
+from dt_image_search.identity import generate_identity
 
 
 def encode(value: bytes) -> str:
@@ -68,6 +69,7 @@ def generate(output: Path) -> None:
     assert protector.decrypt_json_payload(
         encrypted_payload=envelope, correlation_id="native-test"
     ) == payload
+    pc_identity = generate_identity("00000000-0000-4000-8000-000000000001", desktop_name="PC fixture")
     values = {
         "mobile_private": encode(private_bytes),
         "mobile_public": encode(mobile_public),
@@ -87,6 +89,11 @@ def generate(output: Path) -> None:
         "nonce": envelope["nonce"],
         "ciphertext": envelope["ciphertext"],
         "schema": envelope["schema"],
+        "pc_certificate": encode(pc_identity.certificate_pem.encode("ascii")),
+        "pc_identity_private": encode(pc_identity.private_key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )),
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
