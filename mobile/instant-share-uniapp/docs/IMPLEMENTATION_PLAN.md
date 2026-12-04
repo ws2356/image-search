@@ -1,5 +1,5 @@
 <!--
-Purpose: Make the cross-platform implementation approach reviewable before coding.
+Purpose: Record the approved cross-platform implementation approach.
 Author: GPT-5 (Codex)
 Created: 2026-12-04
 -->
@@ -20,7 +20,7 @@ Created: 2026-12-04
 - 原生插件按 DCloud 支持的 UTS/原生插件机制接入 Kotlin / Swift；先用最小闭环验证调试基座和发行包均能装载，再固定插件和构建方式。
 - 使用现有 PC 原生传输接口，不要求 PC 开 CORS、信任浏览器证书或新增接口。
 
-代价：多一个本地 WebView 和消息桥，UI 调试与原生调试分开；Android / iOS 系统分享入口及安装包仍需要原生工程。保留这条容器路线，使后续 Vant 接入沿用已验证的桥接和业务层；Vant 本身不作为功能阶段的依赖。这个选择用于同时满足 uni-app、最终 Vant UI 与完整 PC 兼容，需本次 review 确认。
+代价：多一个本地 WebView 和消息桥，UI 调试与原生调试分开；Android / iOS 系统分享入口及安装包仍需要原生工程。保留这条容器路线，使后续 Vant 接入沿用已验证的桥接和业务层；Vant 本身不作为功能阶段的依赖。该路线已获授权实施，原生插件和打包能力仍按阶段 1 实测。
 
 ## 2. 分层与目录
 
