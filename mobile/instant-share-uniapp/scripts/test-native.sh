@@ -4,4 +4,4 @@
 # Created: 2026-12-05
 set -euo pipefail
 cd "$(dirname "$0")/../native/android"
-exec ./gradlew :security:test "$@"
+exec ./gradlew :security:test :protocol:test "$@"

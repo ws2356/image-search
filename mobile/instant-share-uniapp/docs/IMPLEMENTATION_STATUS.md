@@ -24,6 +24,7 @@ Created: 2026-12-05
 | 手机发送与信任状态机 | 待实施 | 待单元及真实 PC 模块兼容验证 |
 | Android 信任密码协议 | 已实现 Java 模块、Gradle wrapper 和真实 PC 兼容测试入口 | 11 项 JVM 测试通过，含现有 PC 模块生成的向量和 RFC 7748 固定向量；App 装载待 SDK 验证 |
 | 原生证书身份格式与 TLS 固定公钥 | 已实现 UUID 扩展、DER 会话签名、单连接 TLS 公钥校验 | 合计 21 项 JVM 测试通过；包含真实 PC 验签、真实本地 HTTPS 成功及错误公钥失败；Keystore 与 App 装载待验证 |
+| 原生 HTTP 配对客户端 | 已实现真实握手、PIN 请求、PIN / opt 确认及错误码保留 | 合计 28 项 JVM 测试通过；含现有 PC HTTP 服务集成、真实网络等待取消；App UI 和局域网设备联调待 SDK |
 | Android 原生能力与系统入口 | 待实施 | 待原生构建和模拟器联调 |
 | iOS 能力与扩展集成 | 待实施 | 当前缺完整 Xcode |
 | 双端功能验收 | 待实施 | 不以浏览器预览代替 |
@@ -44,5 +45,7 @@ Created: 2026-12-05
 - 测试直接调用未改动的 PC `X25519TrustSessionKeyResolver`、`compute_pairing_auth` 和 `AesGcmTrustSessionProtector`，验证 Java 公钥、共享密钥、派生密钥、配对认证和加密信封字节一致；拒绝非法公钥和篡改标签。
 - PC 已验证 Java 生成证书的 UUID 扩展及 DER ECDSA-SHA256 会话签名；修改会话 ID 后拒绝。测试只替换证书存储读取边界，保留现有 PC 的证书解析和签名验证逻辑。
 - 本地真实 TLS 服务使用 PC 生成的自签证书；匹配公钥时 HTTPS 成功，错误公钥时失败。不发送 TLS 客户端证书，不修改全局证书校验设置。
+- 原生 HTTP 配对集成测试启动未改动的 PC `InstantShareHTTPServer`，使用真实 FastAPI 路由和 `TrustSessionRegistry`；只隔离用户身份存储。首次 PIN、错误 PIN 后重试、扫码 opt、地址回退、设备 ID 绑定和关闭后拒绝请求均已通过。
+- 原生客户端在等待无响应服务时，取消会实际中断网络请求；测试验证关闭和等待中的请求都在 3 秒内结束，不等 10 秒读取超时。
 - 此测试不依赖 DCloud AppKey；它证明密码、身份格式和 TLS 公钥验证兼容，不证明已完成 Android Keystore 持久身份、完整业务网络传输、原生插件装载或真实手机验证。
 - 资源编译命令报告 `5.27 (vue3)`，而本机 HBuilderX 安装版本为 5.34。离线 SDK 需按实际编译器版本匹配，尚未完成兼容验证。

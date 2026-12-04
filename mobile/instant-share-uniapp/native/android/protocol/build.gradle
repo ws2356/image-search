@@ -1,0 +1,29 @@
+/*
+ * Purpose: Exercise native network sessions against the unchanged desktop service.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+dependencies {
+    api project(':security')
+    implementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    systemProperty 'snapget.repository', rootProject.projectDir.toPath().resolve('../../../..').normalize().toString()
+    systemProperty 'snapget.python', System.getenv('SNAPGET_PC_PYTHON') ?: '.venv/bin/python'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+    }
+}

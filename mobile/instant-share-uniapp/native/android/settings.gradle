@@ -5,3 +5,4 @@
  */
 rootProject.name = 'snapget-native'
 include ':security'
+include ':protocol'
