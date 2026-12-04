@@ -10,6 +10,7 @@
     "build": "bash scripts/build.sh",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "test:native": "bash scripts/test-native.sh",
     "test:watch": "vitest"
   },
   "devDependencies": {

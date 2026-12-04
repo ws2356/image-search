@@ -22,6 +22,7 @@ Created: 2026-12-05
 | 扫描 PC 分享二维码 | 已接入 uni-app 扫码桥及 SnapGet 分享链接识别 | `pnpm typecheck`、`pnpm build` 通过；相机实机操作待 App 原生基座验证 |
 | 统一接收列表状态逻辑 | 已实现单项/多项共用模型、逐项重试、取消和进度汇总 | `pnpm typecheck`、33 项测试通过；真实下载仍待原生能力可用后验证 |
 | 手机发送与信任状态机 | 待实施 | 待单元及真实 PC 模块兼容验证 |
+| Android 信任密码协议 | 已实现 Java 模块、Gradle wrapper 和真实 PC 兼容测试入口 | 11 项 JVM 测试通过，含现有 PC 模块生成的向量和 RFC 7748 固定向量；App 装载待 SDK 验证 |
 | Android 原生能力与系统入口 | 待实施 | 待原生构建和模拟器联调 |
 | iOS 能力与扩展集成 | 待实施 | 当前缺完整 Xcode |
 | 双端功能验收 | 待实施 | 不以浏览器预览代替 |
@@ -35,3 +36,10 @@ Created: 2026-12-05
 - 官方 WebView SDK 1.5.8 已内置，代码正文与上游下载内容的 SHA-256 一致，运行时无需 CDN。
 - 类型检查覆盖 UI、Core 和测试；nvue 容器由 uni-app 资源编译检查，尚未经手机运行验证。
 - `doctor` 会因缺少离线 SDK、App ID / AppKey 和完整 Xcode 返回失败，并输出各自缺项；未把这些缺项隐藏为成功。
+
+## 原生协议验证
+
+- `pnpm test:native` 编译 Java 8 基线的 Android 可复用模块；使用 Bouncy Castle 1.80 处理 X25519 / HKDF，JCA 处理 AES-GCM / HMAC，依赖记录 SHA-256 校验。
+- 测试直接调用未改动的 PC `X25519TrustSessionKeyResolver`、`compute_pairing_auth` 和 `AesGcmTrustSessionProtector`，验证 Java 公钥、共享密钥、派生密钥、配对认证和加密信封字节一致；拒绝非法公钥和篡改标签。
+- 此测试不依赖 DCloud AppKey；它证明密码协议兼容，不证明已完成 Android Keystore 身份、网络传输、原生插件装载或真实手机验证。
+- 资源编译命令报告 `5.27 (vue3)`，而本机 HBuilderX 安装版本为 5.34。离线 SDK 需按实际编译器版本匹配，尚未完成兼容验证。

@@ -1,0 +1,10 @@
+/*
+ * Purpose: Pin native dependencies and share their trusted repository.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+allprojects {
+    repositories {
+        mavenCentral()
+    }
+}

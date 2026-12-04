@@ -17,12 +17,15 @@ pnpm doctor
 pnpm dev
 pnpm typecheck
 pnpm test
+pnpm test:native
 pnpm build
 ```
 
 `dev` 只验证浏览器界面，不模拟原生功能成功。`build` 先构建 `apps/ui`，将页面与官方 WebView SDK 内置到 `apps/mobile/src/hybrid/html`，然后编译 App 资源；不会生成 APK / IPA。`hybrid/html` 是生成目录，不提交。
 
 uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite 5.2.8，对齐本次核查到的 HBuilderX 5.34 内置依赖；不能只单独升级某个 DCloud 包。目标 SDK 与该编译器的兼容性仍需原生构建验证。
+
+当前 `uni build` 的实际编译器标识为 `5.27 (vue3)`，安装的 HBuilderX 为 5.34；离线 SDK 必须按实际资源编译器匹配，尚未验证兼容。`test:native` 只验证 Android 可复用 Java 模块及真实 PC 密码协议，不需要 DCloud AppKey，前置条件见 [Android 模块说明](./native/android/README.md)。
 
 ## 架构
 

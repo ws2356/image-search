@@ -1,0 +1,7 @@
+/*
+ * Purpose: Keep native Android modules buildable independently of the WebView resources.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+rootProject.name = 'snapget-native'
+include ':security'

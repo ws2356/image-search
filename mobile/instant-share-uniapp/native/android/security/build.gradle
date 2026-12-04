@@ -1,0 +1,42 @@
+/*
+ * Purpose: Verify the Android-compatible protocol without requiring a DCloud runtime.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+def pcVectors = layout.buildDirectory.file('interop/pc.properties')
+
+tasks.register('generatePcVectors', Exec) {
+    workingDir rootProject.projectDir.toPath().resolve('../../../..').toFile()
+    commandLine(
+        System.getenv('SNAPGET_PC_PYTHON') ?: '.venv/bin/python',
+        'mobile/instant-share-uniapp/scripts/pc-crypto-vectors.py',
+        pcVectors.get().asFile.absolutePath
+    )
+    outputs.file(pcVectors)
+    outputs.upToDateWhen { false }
+}
+
+tasks.named('test', Test) {
+    dependsOn 'generatePcVectors'
+    inputs.file(pcVectors)
+    useJUnitPlatform()
+    systemProperty 'snapget.pcVectors', pcVectors.get().asFile.absolutePath
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+    }
+}
