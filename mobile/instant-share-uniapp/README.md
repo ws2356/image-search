@@ -1,11 +1,11 @@
 <!--
-Purpose: Make functional development and native validation reproducible without relying on visual polish.
+Purpose: Make the offline Android App's development, packaging and acceptance reproducible.
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 # SnapGet uni-app
 
-uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue 页面 + 原生能力。实施顺序为 Android 功能与 PC 兼容验收 → Vant 与视觉统一 → iOS 原生接入、构建与测试；当前使用最少样式，不安装 Vant 或建立主题包。
+uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue / Vant 页面 + Android 原生能力。已按 Android 功能与 PC 兼容验收 → Vant 与视觉统一的顺序实施，iOS 按本轮要求暂缓。构建产物、测试证据与发布前剩余检查见 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
 
 ## 开发
 
@@ -32,8 +32,9 @@ uni-app 编译依赖统一固定为 `3.0.0-alpha-5030820261124002`，Vue 3.4.21�
 ## 架构
 
 - `apps/mobile`：nvue 容器使用 `@onPostMessage` 接收实时消息，以 `evalJS` 返回结构化响应。
-- `apps/ui`：标准 DOM 中的 Vue 页面、页面局部状态和最少共享样式。
+- `apps/ui`：标准 DOM 中的 Vue / Vant 页面与页面局部状态。
 - `packages/core`：不依赖 UI 或平台的协议契约、会话控制与数据转换。
+- `packages/theme`：唯一设计 token、Vant 变量映射、离线 DM Sans / JetBrains Mono 字体与系统中文回退。
 - `native/android/security`、`protocol`：密码协议、证书、配对客户端与固定公钥的流式 HTTPS。
 - `native/android/platform`：Keystore 身份、信任仓库、NSD、Content URI 暂存与原生会话控制器。
 - `native/android/app`：DCloud 宿主、原生插件适配、系统分享和链接入口。
@@ -74,7 +75,7 @@ pnpm package:android release apk
 pnpm package:android release aab
 ```
 
-`debug:android` 默认使用已运行的模拟器，或启动本机第一个 AVD；没有 AVD 时才选择已连接真机。支持显式设备/AVD，安装调试 APK、启动应用并显示日志。打包脚本先构建离线页面，再准备 DCloud 资源并调用 Gradle；debug / release 共用登记 AppKey 的签名身份。APK 产物会核对签名指纹；AAB 尚须验证最终安装分发及站点 App Links 签名配置。没有 SDK 时脚本明确失败，不生成占位安装包。
+`debug:android` 默认使用已运行的模拟器，或启动本机第一个 AVD；没有 AVD 时才选择已连接真机。支持显式设备/AVD，安装调试 APK、启动应用并显示日志。打包脚本先构建离线页面，再准备 DCloud 资源并调用 Gradle；debug / release 共用登记 AppKey 的签名身份。APK 与 AAB 产物都会验证签名及证书指纹；实际商店分发和站点关联另行验收。没有 SDK 时脚本明确失败，不生成占位安装包。
 
 正式 APK、模拟器/真机验证结果和未完成项以 [实施记录](./docs/IMPLEMENTATION_STATUS.md) 为准。
 
@@ -109,7 +110,7 @@ pnpm android:signing info
 pnpm test:app emulator-5554
 ```
 
-此测试操作完整 App 的 DOM、实时原生桥及系统分享面板，验证首次 PIN、错误重试、免 PIN 图片发送、各类型统一接收列表和逐项操作。测试 APK 提供实际跨应用 Content URI 授权，以及 Android 系统 NSD 广播；PC 使用现有未改动的协议服务。网络通过模拟器宿主地址 `10.0.2.2`，不使用 ADB reverse。外部 LAN 的 PC 广播和真实相机需单独检查，不能由该测试替代。
+此测试操作完整 App 的 DOM、实时原生桥及系统分享面板，验证首次 PIN、错误重试、免 PIN 图片发送、各类型统一接收列表和逐项操作、部分失败及取消；还会撤销相机权限，验证拒绝提示、再次允许、原生预览及返回取消。测试 APK 提供实际跨应用 Content URI 授权，以及 Android 系统 NSD 广播；PC 使用现有未改动的协议服务。网络通过模拟器宿主地址 `10.0.2.2`，不使用 ADB reverse。外部 LAN 的 PC 广播和物理相机需单独检查，不能由该测试替代。
 
 安装 release APK 后可执行 `pnpm test:app emulator-5554 --release`。它使用 Android 可访问性控件和 ADB 截图，不要求发行包开启 WebView 调试。测试会重启 SnapGet，仅删除固定测试 UUID 的旧信任；请在没有待处理会话的测试模拟器运行。证据保存在 `native/android/app/build/app-tests/run-*`，PC 的身份、剪贴板与文件均隔离在该目录；测试结束停止自己的服务及测试 APK。
 
@@ -128,4 +129,6 @@ pnpm android:links --check
 
 - [需求](./docs/REQUIREMENTS.md)
 - [实施方案](./docs/IMPLEMENTATION_PLAN.md)
+- [实际进度与证据](./docs/IMPLEMENTATION_STATUS.md)
+- [Android 发布前验收](./docs/ANDROID_ACCEPTANCE.md)
 - [uni-app 工作原理](./docs/UNIAPP_WORKING_PRINCIPLES.md)

@@ -1,86 +1,102 @@
 <!--
-Purpose: Separate verified implementation evidence from pending native and device work.
+Purpose: Keep delivered Android capabilities, reproducible evidence and remaining release checks accurate.
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 # 实施记录
 
-用户已于 2026-12-05 授权继续完成项目，iOS 暂不实施。按计划先完成 Android 功能与验收，再做 Vant 与视觉统一；按相对独立任务分别提交。
+截至 2026-12-05，Android 功能、完整离线宿主及 Vant 视觉统一已实现。已构建同签名的 debug APK、release APK 和 release AAB；安装包使用用户提供的 DCloud Android SDK 5.38。iOS 按本轮要求暂缓，未修改现有 iOS 工程，也未执行 iOS 构建或测试。
 
-**当前结论：Android 完整 debug / release APK 已构建并校验签名，基础控件版本已通过完整 App 自动化。** Debug 记录 `app/build/app-tests/run-wBPnkl` 覆盖冷热启动、真实桥、系统 NSD、错误/正确 PIN、单图/多图、全部接收类型、部分失败与重试、系统 chooser 返回、信任删除及进行中取消；release 记录 `run-nScbKg` 覆盖配对、文本/图片/混合接收、逐项分享及相机入口。PC 通信使用模拟器宿主地址，无 ADB reverse；NSD 使用独立测试 APK 的系统广播，外部 LAN 多播、真实相机解码和站点关联仍需单独验证。功能阶段完成后继续 Vant 阶段。
+**实现完成不等于所有发布环境均已验收。** 外部 PC 的局域网多播发现尚未通过当前环境测试；站点 App Links 关联文件尚未部署成功；物理相机与商店实际分发仍需针对性复核。操作步骤见 [发布前验收](./ANDROID_ACCEPTANCE.md)。
 
-## 环境核查
+## 环境与安装包
 
-- 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
-- Android 真机 `SM_G9730`（Android 12，ADB `R28M324N4HM`）及模拟器 `Medium_Phone_API_37.0`（ADB `emulator-5554`）均已运行平台测试 APK；模拟器现已安装完整 SnapGet debug APK。
-- iOS 工具链、代码、构建和测试均按用户要求暂缓。
-- 用户已创建 DCloud 应用，AppID `__UNI__9EE898B`、Android 包名 `net.boldman.snapget` 已配置到 `apps/mobile/src/manifest.json`；诊断直接读取该文件，拒绝与环境变量中旧 AppID 冲突的配置。
-- 用户提供的 Android 离线 AppKey 和 SDK 路径已写入被 Git 忽略、权限为 `600` 的 `.env.local`；`doctor` 不回显密钥。
-- 已通过 `pnpm android:signing create` 生成本机专用 APK 签名库，别名 `snapget`；SHA1 为 `4C:39:7C:83:5B:46:FC:9A:3F:01:CA:E6:37:87:64:FA:8B:44:DF:73`，可填写到 DCloud 申请离线 AppKey。签名库、密码及导出证书位于被忽略的 `native/android/signing.local/`，应备份后持续复用；宿主 Gradle 已为 debug / release 配置同一签名，实际 APK 签名仍待构建验证。
-- 离线 SDK 为用户提供的 `Android-SDK@5.38.82692_20261125`；全部四项 DCloud npm 直接依赖统一固定为 `3.0.0-alpha-5030820261124002`，构建报告 `5.38 (vue3)`。宿主使用官方 `simpleDemo/libs`，保留 SDK 自带 FileProvider 的路径声明，避免覆盖其内部文件能力。AppID / AppKey 不是 PC 业务传输 API 凭据。
+| 项目 | 实际配置或产物 |
+| --- | --- |
+| DCloud AppID / Android 包名 | `__UNI__9EE898B` / `net.boldman.snapget`，来源为 `apps/mobile/src/manifest.json` |
+| Android 版本 | 最低 API 26，compile / target API 36，版本 `0.1.0` / code `1` |
+| DCloud 编译器 | 四项 npm 依赖固定 `3.0.0-alpha-5030820261124002`，实际报告 `5.38 (vue3)` |
+| 离线 SDK | 用户提供的 `Android-SDK@5.38.82692_20261125`，使用官方 `simpleDemo/libs` |
+| 工具链 | Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB 和 Emulator |
+| Debug APK | `native/android/app/build/outputs/apk/debug/app-debug.apk` |
+| Release APK | `native/android/app/build/outputs/apk/release/app-release.apk` |
+| Release AAB | `native/android/app/build/outputs/bundle/release/app-release.aab` |
+| 测试设备 | Samsung SM_G9730 / Android 12；Medium_Phone_API_37.0 / API 37 |
 
-## 任务与验证
+本机 SDK 路径、离线 AppKey 位于忽略且权限为 `600` 的 `.env.local`。签名库与密码位于忽略的 `native/android/signing.local/`；须备份并持续复用。两种 APK 和 AAB 均校验为同一项目签名：
 
-| 独立任务 | 实现进度 | 验证 |
+```text
+SHA1   4C:39:7C:83:5B:46:FC:9A:3F:01:CA:E6:37:87:64:FA:8B:44:DF:73
+SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E0:0E:D8:29:E0:AF:34:4D
+```
+
+`doctor` 检查本地离线、资源或云打包前置条件，不回显 AppKey；所有模式跳过 iOS。`uniStatistics.enable: false` 已关闭本项目不需要的 uni统计；不据此承诺整个第三方原生 SDK 无网络行为。
+
+## 已交付能力
+
+| 模块 | 实现与验证 |
+| --- | --- |
+| 离线容器和桥 | nvue 实时 WebView 通道、请求/响应、事件、订阅解绑、版本化快照、页面恢复、返回键与后台发现停止；完整 App 已运行 |
+| PC 兼容协议 | X25519、HKDF、AES-GCM、HMAC、Base64URL、UUID/OID 证书、DER 会话签名、固定对端公钥的 TLS；真实 PC 向量及路由测试通过 |
+| Android 平台 | 不可导出 Keystore 私钥、原子信任存储、Content URI 安全暂存、FileProvider、文本优先和十项限制；模拟器及 Android 12 真机平台测试通过 |
+| 发现 | 系统 NSD、TXT 解析、多地址、去重与 resolve、离线更新和多播锁清理；完整 App 已发现独立测试 APK 的真实系统 NSD 广播；外部 PC 多播仍待验收 |
+| 手机发送 | 系统 SEND / SEND_MULTIPLE 冷热启动；首次 PIN、错误重试、免 PIN 文本/图片、多图顺序发送、显式重发、信任删除与失效状态 |
+| 手机接收 | VIEW 冷热启动、粘贴和相机扫描现有 PC 链接；文本、HTML、链接、图片、普通文件和混合清单统一卡片列表 |
+| 逐项操作 | 复制、系统打开链接、沙箱 HTML、图片 URI 预览及逐项系统分享；部分失败与重试保留已完成项，不提供批量分享 |
+| 状态与清理 | 进度、错误、取消、迟到回调隔离、完成退出、暂存文件清理；上传结果不明时不自动重试 |
+| 相机 | 权限预检、拒绝提示、再次允许、原生扫描预览和取消；虚拟相机实际识别 PC 二维码并完成领取 |
+| Vant 与主题 | Vant 4.10.2、共享设计 token、蓝色主操作与浅色卡片、PIN、Dialog、Toast、Progress；离线 DM Sans / JetBrains Mono、中文系统回退与随包许可证 |
+| 构建与签名 | 匹配 5.38 SDK 的离线宿主、调试/打包脚本、APK/AAB 签名检查及 App Links 文件生成；不自动发布商店 |
+| iOS | 本轮暂缓 |
+
+扫码和重新发现的按钮在真实设备测试中发现过未绑定控制器方法的问题，现已改为显式调用。相机权限拒绝后原 DCloud 扫码页会停留黑屏，现由容器先申请权限，拒绝时直接返回明确提示。两项修复均纳入安装包回归。
+
+## 自动化证据
+
+证据目录均位于本机被 Git 忽略的 `build/`，不提交用户文件、PC 临时身份、密钥或安装包。
+
+### 类型、状态机与原生协议
+
+- `pnpm typecheck`、61 项 Vitest 和完整 UI / nvue 资源构建通过。覆盖链接和清单映射、会话状态、桥事件解绑与快照顺序、并发取消、入口排队、HTML/外链限制等。
+- `pnpm test:native` 的 36 项 JVM 测试通过：安全协议 21 项、配对 7 项、传输 8 项。
+- PC 端测试复用未改动的 `InstantShareHTTPServer`、`InstantShareTLSServer`、注册表、QR 领取及交付服务；仅隔离身份/信任存储与系统剪贴板等外部边界。
+- 原生测试覆盖首次/错误 PIN、扫码 opt、免 PIN、Unicode 文本、多图、各类清单及双文件下载、错误签名/公钥、地址回退、取消中断和 `.part` 清理。验证字节兼容，而非只证明两端可以解密。
+
+### Android 平台
+
+| 设备与模式 | 结果 | `native/android/platform/build/device-tests/` 下记录 |
 | --- | --- | --- |
-| DCloud 标识与 Android 签名 | manifest 作为标识来源，debug / release 共用本机签名，APK 构建后校验指纹 | 配置与资源检查通过；缺 SDK，正式 APK 尚未生成 |
-| workspace、离线 UI 与 uni-app 容器 | 原生请求、订阅、快照恢复、扫码与返回键已接入 | `pnpm typecheck`、61 项 Vitest、`pnpm build` 通过；真实 WebView 桥待完整宿主 |
-| PC 链接、清单与结果 | 单项/多项统一列表，逐项重试/复制/分享/预览，保留成功项 | 纯逻辑及原生单项文本/HTML/链接、双文件接收通过；页面逐项操作待宿主 |
-| 手机发送与信任状态机 | 首次 PIN、错误重试、免 PIN 复访、信任失效提示、显式重发、取消/完成 | 两台设备的原生控制器已与真实 PC 路由联调；完整 UI 待验收 |
-| Android 信任密码协议 | X25519 / HKDF / AES-GCM / HMAC 与现有编码 | 11 项 JVM 测试通过，含 PC 向量及 RFC 7748 向量 |
-| 证书、TLS 与持久身份 | UUID/OID、DER 签名、固定对端公钥、Keystore 与原子信任仓库 | 安全协议累计 21 项 JVM 通过；两台 Android 设备身份/信任持久化通过 |
-| HTTP 配对与 HTTPS 传输 | 地址回退、取消、签名请求、流式图片上传、清单/逐项下载及部分文件清理 | 配对 7 项、传输 8 项 JVM 通过；全部 JVM 合计 36 项 |
-| Android NSD 发现 | TXT、多地址、设备去重/离线、串行 resolve、多播锁释放 | 已编译；真实 mDNS 广播在两台设备均超时，PC 日志多播报错，未验收 |
-| 系统分享与结果输出 | Content URI 暂存、十项限制/类型优先、FileProvider、剪贴板/chooser 代码 | 两台设备暂存/选择/清理通过；正式 App 冷热启动和 chooser UI 待验收 |
-| Android 宿主与打包脚本 | DCloud Module 注册、离线 assets、SDK 配置、AVD 优先调试、签名 APK/AAB 入口 | 缺 SDK 时明确失败；完整宿主尚未编译，不能证明发行包可运行 |
-| Android 功能验收 | 部分完成，剩余见下文 | 平台测试通过不等于正式 App 验收通过 |
-| Vant 与视觉统一 | Android 功能验收后，未开始 | 完成 Android 安装包回归后再进入 iOS 阶段 |
-| iOS 能力、扩展、构建与测试 | 按用户要求暂缓 | 本轮未修改 iOS 工程或执行 iOS 测试 |
+| Samsung SM_G9730 / Android 12 | 平台完整普通模式通过 | `run-XexKG7` |
+| Medium_Phone_API_37.0 / API 37 | 平台完整普通模式通过 | `run-7f36Tw` |
+| 真机外部 PC mDNS | 前置收发通过，发现超时 | `run-EnSZpx` |
+| 模拟器外部 PC mDNS，启用 AndroidWifi 后复测 | 前置收发通过，发现仍超时 | `run-Vb4DAk` |
 
-## 资源工程验证
+平台测试传输使用 ADB reverse，不能证明真实 LAN 可达；NSD 检查使用真实 PC 广播，没有用转发替代多播。PC 日志曾出现 `No route to host`，不足以判定 Android 实现无问题，需要可用 LAN 复核。
 
-- 扫码模块及 Android 相机权限已声明；URL 解析留在 DOM 页面，nvue 只返回扫描字符串。桥请求不依赖 `crypto.randomUUID`，扫码有独立超时，页面销毁会拒绝未完成请求；61 项测试、类型检查和资源构建通过。
-- `pnpm install` 已生成独立 workspace 锁文件；按 pnpm 11 的 `allowBuilds` 仅允许 esbuild 构建脚本，禁用不需要的 core-js 构建脚本。
-- `pnpm build` 成功产出 `dist/ui`、内置 HTML / JS / CSS 和 `apps/mobile/dist/build/app`，包含 nvue 页面资源；这不代表 APK 已生成。
-- 官方 WebView SDK 1.5.8 已内置，代码正文与上游下载内容的 SHA-256 一致，运行时无需 CDN。
-- 类型检查覆盖 UI、Core 和测试；nvue 容器由 uni-app 资源编译检查，尚未经手机运行验证。
-- `pnpm run doctor` 默认诊断 Android 离线打包环境，读取 manifest 中的 AppID / 包名，缺少离线 SDK / AppKey 时返回失败；`resources` 模式只检查 Node/pnpm，`android-cloud` 模式不要求本地离线 SDK / AppKey。当前所有模式都跳过 iOS，不再因缺完整 Xcode 阻塞 Android；需带 `run`，避免与 pnpm 11 自带的 `doctor` 命令冲突。配置检查不代替安装包与插件验证。
-- 诊断调整已通过 Bash 语法检查，以及资源模式、离线缺项、云端配置、环境 AppID 一致/冲突、非法模式的分支检查；未执行 iOS 构建或测试。
-- 注册 AppID 后的构建发现编译器默认加入 uni统计，已通过 manifest 根节点 `uniStatistics.enable: false` 显式关闭；重新执行 `pnpm build` 通过，产物 manifest 中 AppID、`plus.distribute.google.packagename` 与关闭统计配置正确，`app-service.js` 不再包含 uni统计日志标记和统计采集域名。尚未以此证明原生 SDK 完全没有联网行为。
-- Vitest 配置在 Vite 最终配置阶段连接一个不监听端口的 HTTP server，避免 Vite 5.2 在纯测试中尝试监听热更新端口；61 项测试在沙箱内通过，无端口权限错误。新增桥事件解绑、快照版本顺序、并发取消、入口拒绝时保留队列及结果 HTML/外链限制测试。
+### 完整 App
 
-## 原生协议验证
+`pnpm test:app emulator-5554` 操作实际 DOM、实时原生桥、系统 Intent、跨应用 URI 授权和 chooser；`--release` 使用系统可访问性控件及 ADB 截图，无需 WebView 调试。PC 连接使用模拟器宿主地址 `10.0.2.2`，不使用 ADB reverse；NSD 由独立测试 APK 通过 Android 系统服务广播，测试能力不进入正式 APK。
 
-- `pnpm test:native` 编译 Java 8 基线的 Android 可复用模块；使用 Bouncy Castle 1.80 处理 X25519 / HKDF，JCA 处理 AES-GCM / HMAC，依赖记录 SHA-256 校验。
-- 测试直接调用未改动的 PC `X25519TrustSessionKeyResolver`、`compute_pairing_auth` 和 `AesGcmTrustSessionProtector`，验证 Java 公钥、共享密钥、派生密钥、配对认证和加密信封字节一致；拒绝非法公钥和篡改标签。
-- PC 已验证 Java 生成证书的 UUID 扩展及 DER ECDSA-SHA256 会话签名；修改会话 ID 后拒绝。测试只替换证书存储读取边界，保留现有 PC 的证书解析和签名验证逻辑。
-- 本地真实 TLS 服务使用 PC 生成的自签证书；匹配公钥时 HTTPS 成功，错误公钥时失败。不发送 TLS 客户端证书，不修改全局证书校验设置。
-- 原生 HTTP 配对集成测试启动未改动的 PC `InstantShareHTTPServer`，使用真实 FastAPI 路由和 `TrustSessionRegistry`；只隔离用户身份存储。首次 PIN、错误 PIN 后重试、扫码 opt、地址回退、设备 ID 绑定和关闭后拒绝请求均已通过。
-- 原生客户端在等待无响应服务时，取消会实际中断网络请求；测试验证关闭和等待中的请求都在 3 秒内结束，不等 10 秒读取超时。
-- `TransferClient` 与未改动的真实 PC HTTP/TLS 路由联调，覆盖 Unicode 文本、免 PIN 复访、同会话顺序多图、文本/HTML/链接领取、双文件下载、长度错误与显式重试、错误签名身份、取消后删除 `.part` 和上传前地址回退。传输不自动重试上传，避免重复交付。
-- JVM 验证不依赖 DCloud AppKey。Android Keystore、Content URI 和原生控制器另外在设备上验证；完整宿主与 UI 的联调仍待 SDK。
-- 资源编译命令报告 `5.27 (vue3)`，而本机 HBuilderX 安装版本为 5.34。离线 SDK 需按实际编译器版本匹配，尚未完成兼容验证。
-
-## Android 设备验证（2026-12-05）
-
-执行 `pnpm test:device DEVICE_SERIAL`，构建同一 `platform` 实现的 instrumentation APK。PC 端只隔离身份/信任存储和 OS 剪贴板，保留现有路由、协议、注册表、交付服务及 QR 领取语义；生产 PC 代码未修改。传输通过 ADB reverse，不代表真实 LAN 路由已通过。
-
-| 设备 | 结果 | 本机证据目录（Git 忽略） |
+| 阶段 | 通过范围 | `native/android/app/build/app-tests/` 下记录 |
 | --- | --- | --- |
-| Samsung SM_G9730 / Android 12 | 扩展普通模式通过，含错误/短 PIN、重入与迟到 PIN、单项文本/HTML/链接 | `native/android/platform/build/device-tests/run-XexKG7` |
-| Medium_Phone_API_37.0 / API 37 | 扩展普通模式通过，含错误/短 PIN、重入与迟到 PIN、单项文本/HTML/链接 | `native/android/platform/build/device-tests/run-7f36Tw` |
-| 同一模拟器，`--discovery` | 发现超时；前置收发通过 | `native/android/platform/build/device-tests/run-EaGivE` |
-| 同一真机，`--discovery` | 发现超时；前置收发通过 | `native/android/platform/build/device-tests/run-EnSZpx` |
+| 基础控件 debug | 冷启动桥、PIN 错误/成功、免 PIN 单/多图、全部接收类型、部分失败与重试、chooser、信任删除、取消 | `run-wBPnkl` |
+| 基础控件 release | 冷启动分享、PIN、文本/图片/混合接收、chooser、扫码入口 | `run-nScbKg` |
+| Vant debug | 前述 15 项完整路径回归通过 | `run-9igwUl` |
+| Vant debug（相机权限修复后） | 18 项通过：完整收发与结果、部分失败、取消，加相机拒绝、再次允许预览、返回取消 | `run-dDiIng` |
+| Vant release APK | 8 项通过：系统分享、PIN、文本/图片/混合接收、chooser、相机拒绝/预览/取消 | `run-CqRYM5` |
+| Vant release AAB 分包 | bundletool 1.18.3 校验并按设备生成，安装 base、arm64、语言和密度分包；与 release APK 相同的 8 项回归通过 | `run-SVgf9h` |
+| Vant 虚拟相机 | 原生相机识别真实 PC 二维码，完成签名 TLS 文本领取，页面显示 `PC → Android 中文` | `virtual-camera/received.png`、`received.json` |
+| 最终产物核对 | 文件图标修正后重建 debug / release APK 与 AAB；最终 release APK 和重新生成安装的 AAB 分包均实际领取混合清单并复核截图 | `final-release-smoke/apk/`、`final-release-smoke/aab/` |
 
-两台设备均验证不可导出的 Keystore 私钥、持久 UUID/证书、DER 签名、信任保存/重建/删除、FileProvider Content URI 字节保真、文本优先与十项限制、无支持内容错误、即时取消及迟到回调不恢复会话。完整 App 的相机、系统 chooser、WebView 界面和站点关联尚未测试。
+虚拟相机测试将实际 PC 协议服务返回的会话参数按现有链接格式编码为 QR，加载到 Emulator 的 `virtualscene-image wall`，调整虚拟相机物理位置后由 DCloud 原生扫描器实际解码。没有使用链接 Intent 代替解码；该项证明扫描到领取的完整链路，不代替物理镜头、对焦与真实显示屏条件验收。
 
-mDNS 测试实际调用 PC `InstantShareMDNSAdvertiser`。PC 日志显示多播 socket `No route to host`；两台设备 30 秒内均未发现临时测试服务。该结果提示当前网络/多播环境存在障碍，但不足以断言 Android 发现实现已正确。需在可用局域网重新测试，不能以 ADB 转发替代发现验收。
+实际 WebView 中两种离线字体均通过 `document.fonts.load` 返回对应的 `loaded` 字体。回归曾发现驱动在异步发现尚未返回时点击禁用的发送按钮，已改为等待可用状态；release 驱动也对 Vant 图标字形和空白作定位归一化，没有修改业务状态绕过检查。最后核对截图时将不存在的 `file-o` 替换为有效的 `description-o`，随后重建全部安装产物。
 
-## 当前阻塞与后续验收
+## 发布前剩余检查
 
-1. **SDK 阻塞已解除**：用户已提供 5.38 SDK，debug / release APK 构建成功且签名 SHA1 与登记值一致；已重新通过类型检查、61 项 Vitest 与 5.38 资源构建。
-2. **先验证宿主闭环**：执行 `pnpm package:android debug apk` 和 `pnpm debug:android --serial DEVICE`，核对 AppKey / 签名、插件加载、实时请求/事件、页面重建、返回键、后台/恢复以及相机拒绝/允许。
-3. **恢复 LAN 发现与直连测试**：在允许多播的同一局域网重跑 `test:device --discovery`，再通过发现结果完成真实 LAN PIN 配对和双向传输，确认设备名称、端口与地址回退。
-4. **完整 App 功能验收**：相册/浏览器冷启动与前台分享文本、链接、单图/多图；扫描实际 PC 二维码领取文本/HTML/链接/图片/普通文件/多项；检查单项仍在同一卡片列表，逐项复制/打开/预览/分享，错误/过期/取消、断网、部分成功和权限拒绝。
-5. **发行验收**：构建 release APK，安装回归上述入口与收发；验证签名、临时授权及文件清理。核对 `dl.boldman.net/.well-known/assetlinks.json` 中的包名和最终签名，验证 HTTPS App Links；AAB 的最终签名/安装也需实际分发验证。
-6. **再进入 Vant 阶段**：Android 功能验收通过后安装 Vant、建立主题与内置字体并回归关键链路。iOS 按本次要求继续暂缓。
+1. **外部 PC LAN**：同一允许多播的网络，发现实际 PC 后执行首次 PIN、免 PIN、双向传输及掉线恢复。现有系统 NSD 测试通过不能替代此项。
+2. **物理相机与目标真机完整 App**：平台层已在 Android 12 真机通过，完整宿主主要在模拟器验收；用最终 release 包复核真实镜头和相册/文件应用授权。
+3. **HTTPS App Links**：已生成 `dist/website/.well-known/assetlinks.json`。2026-12-05 站点实测 `dl.boldman.net` 返回 301，跳到 `aurora.boldman.net` 后 404；需要站点部署与设备关联验证。App 内扫码/粘贴不依赖该关联。
+4. **商店分发**：AAB 构建、签名和本地安装验证之外，商店审核、实际分发签名与 DCloud AppKey / App Links 的对应关系仍需发布账号操作；本轮未提交商店。
+
+这些项目的前置条件、步骤和期望结果统一维护在 [发布前验收](./ANDROID_ACCEPTANCE.md)，不再将已解决的 SDK、宿主或 Vant 工作列为待办。

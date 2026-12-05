@@ -6,7 +6,7 @@ Created: 2026-12-04
 
 # InstantShare / SnapGet 跨平台移动端需求
 
-状态：已于 2026-12-05 获授权开始实施；按最新调整执行 Android 功能与验收 → Vant → iOS 接入、构建与测试，实际验证进度见 [实施记录](./IMPLEMENTATION_STATUS.md)。
+状态：已于 2026-12-05 获授权实施 Android 功能与验收 → Vant；按本轮最新要求，iOS 接入、构建与测试暂缓。下文保留跨平台目标，实际验证进度见 [实施记录](./IMPLEMENTATION_STATUS.md)。
 
 ## 产品与范围
 

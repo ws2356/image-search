@@ -8,6 +8,8 @@ Created: 2026-12-04
 
 用户已于 2026-12-05 授权按本方案开始实施。需求见 [REQUIREMENTS.md](./REQUIREMENTS.md)，任务与实际验证见 [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)；相对独立的任务分别提交。
 
+本轮最新范围为完成 Android 功能与 Vant 阶段，iOS 暂不实施。下文 iOS 阶段保留为后续方案，不属于本轮交付或验收前置条件。
+
 ## 1. 技术路线
 
 采用 **uni-app（Vue 3 / TypeScript）App 外壳 + 本地 Vue 3 页面 + 原生插件**。按 2026-12-05 最新调整，先用最少样式完成 Android 功能及 PC 兼容验证，再接入 Vant 4 并完成视觉统一，之后实施 iOS 原生接入、构建和测试。
