@@ -13,4 +13,6 @@ Created: 2026-12-05
 
 从 workspace 根执行 `pnpm package:android debug apk` 或 `pnpm package:android release apk`。完整配置、AVD/真机调试和 AAB 命令见 [项目 README](../../../README.md)。
 
-**当前尚未用真实 DCloud 离线 SDK 编译本模块**。平台 library 和测试 APK 已编译并在两台设备运行；它们不证明本宿主依赖、清单合并、插件装载、相机或完整 App 可以运行。SDK 到位后首先验证 debug / release 安装、实时 WebView 桥、冷热启动系统入口和 AppKey；发布前还需核对站点 `assetlinks.json` 的包名与最终签名，不能只依靠 manifest 的 `autoVerify`。
+已使用官方 Android SDK `5.38.82692_20261125` 构建 debug / release APK，两种 APK 的签名均与登记 AppKey 的项目身份一致。资源编译器同为 5.38。完整 debug App 已验证插件加载、实时双向桥、冷热启动入口、PIN 与双向传输；`pnpm test:app emulator-5554` 保存实际 App 证据。发行包使用 `--release` 模式通过 Android 可访问性操作，保持关闭 WebView 调试。实际结果见项目实施记录。
+
+SDK 自带的 DCloud FileProvider 继续使用其原始路径配置；项目自己的分享文件使用独立 `${applicationId}.files` authority。站点 `assetlinks.json` 通过 `pnpm android:links` 生成，须部署并验证包名与最终签名，不能只依靠 manifest 的 `autoVerify`。

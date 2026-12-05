@@ -1,0 +1,383 @@
+/*
+ * Purpose: Verify the installed debug host through its real DOM, native bridge, system intents and PC protocol.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline";
+
+const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repository = resolve(project, "../..");
+const native = join(project, "native/android");
+const [serial, ...extra] = process.argv.slice(2);
+const release = extra.length === 1 && extra[0] === "--release";
+if (!serial?.startsWith("emulator-") || extra.length && !release) {
+  throw new Error("Usage: pnpm test:app emulator-SERIAL [--release] (requires installed APK; uses emulator host 10.0.2.2)");
+}
+const packageName = "net.boldman.snapget";
+const fixtureComponent = "net.boldman.snapget.platform.test/net.boldman.snapget.platform.AppFixtureActivity";
+const evidenceRoot = join(native, "app/build/app-tests");
+mkdirSync(evidenceRoot, { recursive: true });
+const directory = mkdtempSync(join(evidenceRoot, "run-"));
+const log = createWriteStream(join(directory, "pc.log"), { mode: 0o600 });
+let fixture;
+let socket;
+let debugPort;
+let requestId = 0;
+const pending = new Map();
+const evidence = [];
+const shellQuote = value => "'" + String(value).replaceAll("'", "'\\''") + "'";
+
+function run(command, args, cwd = project) {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 180_000 });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command}: ${result.stderr || result.stdout}`);
+  return result.stdout;
+}
+function adb(...args) { return run("adb", ["-s", serial, ...args]); }
+function shell(...args) {
+  if (args[0] === "am" && args[1] === "start") args.splice(2, 0, "-W");
+  return adb("shell", args.map(shellQuote).join(" "));
+}
+const pause = milliseconds => new Promise(resolveWait => setTimeout(resolveWait, milliseconds));
+
+async function until(operation, description, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      const value = await operation();
+      if (value) return value;
+    } catch (error) { last = error; }
+    await pause(150);
+  }
+  throw new Error(`Timed out: ${description}${last ? `; ${last.message}` : ""}`);
+}
+
+async function connect() {
+  socket?.close();
+  if (debugPort) adb("forward", "--remove", `tcp:${debugPort}`);
+  const pid = await until(() => shell("pidof", packageName).trim(), "App process");
+  debugPort = Number(adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim());
+  const target = await until(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+    return targets.find(item => item.url.endsWith("/hybrid/html/index.html"));
+  }, "offline WebView", 45_000);
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolveOpen, reject) => {
+    socket.onopen = resolveOpen;
+    socket.onerror = reject;
+  });
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (!message.id) return;
+    const request = pending.get(message.id);
+    if (!request) return;
+    pending.delete(message.id);
+    clearTimeout(request.timer);
+    if (message.error) request.reject(new Error(message.error.message));
+    else request.resolve(message.result);
+  };
+  await until(async () => (await evaluate("document.querySelector('main') && !document.body.innerText.includes('请在 SnapGet Android App')")), "connected DOM bridge");
+}
+
+async function cdp(method, params = {}) {
+  const id = ++requestId;
+  return new Promise((resolveRequest, reject) => {
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 35_000);
+    pending.set(id, { resolve: resolveRequest, reject, timer });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.text + ": " + result.exceptionDetails.exception?.description);
+  return result.result.value;
+}
+
+function hierarchy() {
+  shell("uiautomator", "dump", "/sdcard/snapget-app-test.xml");
+  return shell("cat", "/sdcard/snapget-app-test.xml");
+}
+function nodes(xml) {
+  return [...xml.matchAll(/<node\b([^>]+)>/g)].map(match => Object.fromEntries(
+    [...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(attribute => [attribute[1],
+      attribute[2].replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&")])
+  ));
+}
+function tapNode(node) {
+  const bounds = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(node.bounds);
+  if (!bounds || bounds[2] === bounds[4]) return false;
+  shell("input", "tap", (Number(bounds[1]) + Number(bounds[3])) / 2, (Number(bounds[2]) + Number(bounds[4])) / 2);
+  return true;
+}
+async function body() {
+  return release ? nodes(hierarchy()).map(node => node.text).filter(Boolean).join("\n") : evaluate("document.body.innerText");
+}
+async function click(text) {
+  if (release) {
+    for (const direction of ["none", "up", "down", "down"]) {
+      if (direction !== "none") shell("input", "swipe", 500, direction === "up" ? 500 : 1900, 500, direction === "up" ? 1900 : 500, 350);
+      const node = nodes(hierarchy()).find(item => item.text === text && item.clickable === "true" && item.enabled === "true");
+      if (node && tapNode(node)) return;
+    }
+    throw new Error(`Visible enabled control: ${text}`);
+  }
+  assert.equal(await evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(text)});
+    if (!button || button.disabled) return false; button.click(); return true;
+  })()`), true, `Enabled button: ${text}`);
+}
+async function fill(selector, value) {
+  await evaluate(`(() => { const input = document.querySelector(${JSON.stringify(selector)});
+    input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', {bubbles:true}));
+    input.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+}
+async function record(name) {
+  writeFileSync(join(directory, `${name}.txt`), await body());
+  if (release) {
+    shell("screencap", "-p", "/sdcard/snapget-app-test.png");
+    adb("pull", "/sdcard/snapget-app-test.png", join(directory, `${name}.png`));
+  } else {
+    const capture = await cdp("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(directory, `${name}.png`), Buffer.from(capture.data, "base64"));
+  }
+  evidence.push(name);
+  console.log(`PASS ${name}`);
+}
+async function finish() {
+  await click("完成并返回");
+  await until(async () => !(await body()).includes("完成并返回"), "return home");
+}
+async function closeChooser() {
+  await until(() => /(?:topResumedActivity|mResumedActivity).*?(?:ChooserActivity|ResolverActivity)/.test(
+    shell("dumpsys", "activity", "activities")), "system chooser foreground");
+  let lastBack = 0;
+  await until(() => {
+    const activities = shell("dumpsys", "activity", "activities");
+    if (/(?:topResumedActivity|mResumedActivity).*?net\.boldman\.snapget/.test(activities)) return true;
+    if (Date.now() - lastBack > 4000 &&
+      /(?:topResumedActivity|mResumedActivity).*?(?:ChooserActivity|ResolverActivity)/.test(activities)) {
+      shell("input", "swipe", 5, 1200, 450, 1200, 400);
+      lastBack = Date.now();
+    }
+    return false;
+  }, "return from chooser");
+}
+
+function shareUrl(state, kind, ports) {
+  const link = new URL("https://dl.boldman.net/share");
+  const details = state.links[kind];
+  link.search = new URLSearchParams({ ips: "10.0.2.2", p: String(ports[0]), sp: String(ports[1]),
+    sid: details.sessionId, opt: details.optCode, did: state.deviceId }).toString();
+  return link.toString();
+}
+
+async function releaseChecks(ports, control) {
+  await until(async () => (await body()).includes("SnapGet cold system share 中文"), "release bridge and cold SEND", 45_000);
+  shell("input", "swipe", 500, 1900, 500, 400, 500);
+  shell("input", "swipe", 500, 1900, 500, 400, 500);
+  const existing = nodes(hierarchy());
+  const peerIndex = existing.findIndex(node => node.text === "00000000-0000-4000-8000-000000000001");
+  if (peerIndex >= 0) {
+    const remove = existing.slice(peerIndex + 1).find(node => node.text === "删除本地信任");
+    assert.ok(remove && tapNode(remove), "remove only the previous fixture trust");
+  }
+  shell("input", "swipe", 500, 400, 500, 2000, 500);
+  await record("release-cold-send");
+  shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
+    "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await click("重新搜索电脑");
+  await until(async () => (await body()).includes("SnapGet host test"), "release NSD");
+  await click("SnapGet cold system share 中文 移除");
+  await click("SnapGet host test · 10.0.2.2、10.0.2.16");
+  await click("发送到选中的电脑");
+  await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "release PIN");
+  const state = await (await fetch(control)).json();
+  const input = nodes(hierarchy()).find(node => node["resource-id"] === "pin");
+  assert.ok(input && tapNode(input), "release PIN field");
+  shell("input", "text", state.pin);
+  shell("input", "keyevent", "BACK");
+  await click("确认并发送");
+  await until(async () => (await body()).includes("分享完成"), "release signed text transfer");
+  assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
+  await record("release-pin-send");
+  await finish();
+  for (const kind of ["text", "image", "mixed"]) {
+    const state = await (await fetch(`${control}/refresh/${kind}`)).json();
+    shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", shareUrl(state, kind, ports));
+    await click("领取");
+    await until(async () => (await body()).includes("分享完成"), `release receive ${kind}`);
+    if (kind === "text") await click("复制");
+    await record(`release-receive-${kind}`);
+    await click("分享此项");
+    await closeChooser();
+    await finish();
+  }
+  shell("input", "swipe", 500, 400, 500, 2000, 500);
+  await click("扫描二维码");
+  await record("release-camera-entry");
+  shell("input", "keyevent", "BACK");
+}
+
+try {
+  adb("get-state");
+  assert.ok(shell("cmd", "wifi", "status").includes("Wifi is connected"),
+    "Connect the emulator to AndroidWifi before testing DNS-SD");
+  run(join(native, "gradlew"), ["-PandroidPlatform=true", ":platform:assembleDebugAndroidTest"], native);
+  adb("install", "-r", join(native, "platform/build/outputs/apk/androidTest/debug/platform-debug-androidTest.apk"));
+  fixture = spawn(process.env.SNAPGET_PC_PYTHON ?? join(repository, ".venv/bin/python"),
+    ["mobile/instant-share-uniapp/scripts/pc-transfer-fixture.py", directory, "--listen"],
+    { cwd: repository, stdio: ["pipe", "pipe", "pipe"] });
+  fixture.stderr.pipe(log);
+  const ports = await new Promise((resolvePorts, reject) => {
+    const timer = setTimeout(() => reject(new Error("PC fixture startup timed out")), 30_000);
+    fixture.once("error", error => { clearTimeout(timer); reject(error); });
+    fixture.once("exit", code => { clearTimeout(timer); reject(new Error(`PC fixture exited: ${code}`)); });
+    createInterface({ input: fixture.stdout }).on("line", line => {
+      const match = /^READY (\d+) (\d+) (\d+)$/.exec(line);
+      if (match) { clearTimeout(timer); resolvePorts(match.slice(1).map(Number)); }
+    });
+  });
+  const control = `http://127.0.0.1:${ports[2]}`;
+  shell("am", "force-stop", packageName);
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.SEND",
+    "-t", "text/plain", "--es", "android.intent.extra.TEXT", "SnapGet cold system share 中文");
+  if (release) {
+    await releaseChecks(ports, control);
+  } else {
+  await connect();
+  await until(async () => (await body()).includes("SnapGet cold system share 中文"), "cold SEND");
+  assert.ok(!(await body()).includes("当前分享"), "No active transfer must be present before tests");
+  await evaluate(`(() => {
+    const peer = [...document.querySelectorAll('article')].find(item => item.textContent.includes('00000000-0000-4000-8000-000000000001'));
+    peer?.querySelector('button')?.click();
+  })()`);
+  await record("cold-send-and-bridge");
+
+  shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
+    "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await click("重新搜索电脑");
+  await until(() => evaluate("!!document.querySelector('input[name=device]')"), "system NSD advertisement");
+  await evaluate("document.querySelector('input[name=payload]').click();document.querySelector('input[name=device]').click()");
+  await click("发送到选中的电脑");
+  await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "first PIN");
+  const state = await (await fetch(control)).json();
+  const wrongPin = state.pin === "0000" ? "9999" : "0000";
+  await fill("#pin", wrongPin);
+  await click("确认并发送");
+  await until(async () => (await body()).includes("PIN_MISMATCH_OR_REJECTED"), "wrong PIN rejection");
+  await record("wrong-pin");
+  await fill("#pin", state.pin);
+  await click("确认并发送");
+  await until(async () => (await body()).includes("分享完成"), "text delivered");
+  assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
+  await record("pin-send");
+  await finish();
+
+  for (const count of [1, 2]) {
+    shell("am", "start", "-n", fixtureComponent, "--ei", "images", count);
+    await until(async () => (await body()).includes(`${count} 张图片`), `warm SEND images ${count}`);
+    await click("重新搜索电脑");
+    await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery after system entry");
+    await evaluate("document.querySelector('input[name=payload]').click();document.querySelector('input[name=device]').click()");
+    await click("发送到选中的电脑");
+    await until(async () => (await body()).includes("分享完成"), "trusted image send");
+    const received = readdirSync(join(directory, "uploads"));
+    assert.equal(received.length, count === 1 ? 1 : 3, "PC received every image once");
+    for (const filename of received) assert.deepEqual(readFileSync(join(directory, "uploads", filename)),
+      readFileSync(join(directory, "pixel.png")), "PC image bytes");
+    await record(`trusted-send-${count}-images`);
+    await finish();
+  }
+  for (const kind of ["text", "html", "link", "image", "file", "mixed", "partial"]) {
+    const state = await (await fetch(`${control}/refresh/${kind}`)).json();
+    const link = shareUrl(state, kind, ports);
+    if (kind === "text") {
+      shell("am", "force-stop", packageName);
+      shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
+      await connect();
+      await until(async () => (await body()).includes("收到电脑分享链接"), "cold VIEW");
+      await click("领取");
+    } else {
+      await fill("#share-link", link.toString());
+      await click("领取分享");
+    }
+    if (kind === "partial") {
+      await until(async () => (await body()).includes("部分内容接收失败"), "partial receive");
+      assert.ok((await body()).includes("已完成 1 / 2 项"), "Keep the successful item");
+      await record("partial-receive");
+      await fetch(`${control}/restore/partial`);
+      await click("重试此项");
+      await until(async () => (await body()).includes("Stash expired or source file unavailable"), "PC rejects permanently missing source");
+      assert.ok((await body()).includes("已完成 1 / 2 项"), "A failed retry preserves the successful item");
+      await record("partial-retry-rejected");
+      await click("分享此项");
+      await closeChooser();
+      await finish();
+      continue;
+    }
+    await until(async () => (await body()).includes("分享完成"), `receive ${kind}`);
+    assert.equal(await evaluate("document.querySelectorAll('.results > li').length"), ["mixed", "partial"].includes(kind) ? 2 : 1);
+    if (["text", "html", "link"].includes(kind)) await click("复制");
+    if (kind === "html") {
+      assert.equal(await evaluate("document.querySelector('iframe').getAttribute('sandbox')"), "");
+    }
+    if (kind === "image" || kind === "mixed") {
+      await click("预览图片");
+      await until(() => evaluate("[...document.querySelectorAll('.results img')].some(image => image.complete && image.naturalWidth > 0)"), "content URI image preview");
+    }
+    await record(`receive-${kind}`);
+    await click("分享此项");
+    await closeChooser();
+    await finish();
+  }
+  await click("删除本地信任");
+  await until(async () => (await body()).includes("首次发送时输入电脑显示的 PIN"), "trust removal");
+  await record("trust-removed");
+  const canceledLink = new URL("https://dl.boldman.net/share");
+  canceledLink.search = new URLSearchParams({ ips: "192.0.2.1", p: "1", sp: "1", sid: "cancel-host-test", opt: "123456" });
+  await fill("#share-link", canceledLink.toString());
+  await click("领取分享");
+  await until(async () => (await body()).includes("正在连接电脑"), "pending transfer");
+  await cdp("Page.enable");
+  const cancelClick = click("取消分享");
+  await pause(250);
+  await cdp("Page.handleJavaScriptDialog", { accept: true });
+  await cancelClick;
+  await until(async () => (await body()).includes("分享已取消"), "cancel live transfer");
+  await record("cancel-transfer");
+  await finish();
+  }
+  writeFileSync(join(directory, "result.json"), JSON.stringify({
+    passed: evidence, serial, transport: "emulator host 10.0.2.2, no ADB reverse",
+    discovery: "Android system DNS-SD test advertiser; external LAN multicast and physical camera require separate checks",
+  }, null, 2));
+  console.log(`完整 App 验证记录：${directory}`);
+} catch (error) {
+  console.error(error);
+  try { writeFileSync(join(directory, "failure.txt"), await body()); } catch {}
+  process.exitCode = 1;
+} finally {
+  socket?.close();
+  for (const request of pending.values()) clearTimeout(request.timer);
+  if (debugPort) try { adb("forward", "--remove", `tcp:${debugPort}`); } catch {}
+  try { shell("am", "force-stop", "net.boldman.snapget.platform.test"); } catch {}
+  if (fixture?.pid && fixture.exitCode === null && fixture.signalCode === null) {
+    const exited = new Promise(resolveExit => fixture.once("exit", resolveExit));
+    fixture.stdin.end("\n");
+    const terminate = setTimeout(() => fixture.kill("SIGTERM"), 15_000);
+    const force = setTimeout(() => fixture.kill("SIGKILL"), 20_000);
+    await exited;
+    clearTimeout(terminate);
+    clearTimeout(force);
+  }
+  log.end();
+}

@@ -5,6 +5,7 @@ Created: 2026-12-05
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:label="SnapGet platform tests" android:usesCleartextTraffic="true">
+        <activity android:name="net.boldman.snapget.platform.AppFixtureActivity" android:exported="true" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="net.boldman.snapget.platform.test.files"
             android:exported="false" android:grantUriPermissions="true">

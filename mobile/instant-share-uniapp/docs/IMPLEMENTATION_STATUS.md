@@ -7,7 +7,7 @@ Created: 2026-12-05
 
 用户已于 2026-12-05 授权继续完成项目，iOS 暂不实施。按计划先完成 Android 功能与验收，再做 Vant 与视觉统一；按相对独立任务分别提交。
 
-**当前结论：Android 完整 debug / release APK 已构建并校验签名；完整 debug App 的实时桥、PIN、文本/单图/多图发送及各类型接收已经通过模拟器验证。** 用户提供的 DCloud 5.38 SDK 已接入，资源编译器统一为 5.38。外部 LAN 多播、真实相机和站点关联仍需单独验证；Vant 尚未开始。
+**当前结论：Android 完整 debug / release APK 已构建并校验签名，基础控件版本已通过完整 App 自动化。** Debug 记录 `app/build/app-tests/run-wBPnkl` 覆盖冷热启动、真实桥、系统 NSD、错误/正确 PIN、单图/多图、全部接收类型、部分失败与重试、系统 chooser 返回、信任删除及进行中取消；release 记录 `run-nScbKg` 覆盖配对、文本/图片/混合接收、逐项分享及相机入口。PC 通信使用模拟器宿主地址，无 ADB reverse；NSD 使用独立测试 APK 的系统广播，外部 LAN 多播、真实相机解码和站点关联仍需单独验证。功能阶段完成后继续 Vant 阶段。
 
 ## 环境核查
 

@@ -7,6 +7,7 @@
   "scripts": {
     "doctor": "bash scripts/doctor.sh",
     "android:signing": "node scripts/android-signing.mjs",
+    "android:links": "node scripts/android-links.mjs",
     "debug:android": "bash scripts/debug-android.sh",
     "package:android": "bash scripts/package-android.sh",
     "android:prepare": "node scripts/android.mjs prepare",
@@ -16,6 +17,7 @@
     "test": "vitest run",
     "test:native": "bash scripts/test-native.sh",
     "test:device": "node scripts/test-device.mjs",
+    "test:app": "node scripts/test-app.mjs",
     "test:watch": "vitest"
   },
   "devDependencies": {

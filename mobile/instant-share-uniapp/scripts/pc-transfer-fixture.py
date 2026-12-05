@@ -6,6 +6,7 @@ Created: 2026-12-05
 from __future__ import annotations
 
 from contextlib import ExitStack
+import base64
 import json
 from pathlib import Path
 import sys
@@ -68,21 +69,45 @@ def run(directory: Path) -> None:
     qr = QRTriggerHandler(trust_session_registry=registry)
     source = directory / "source.bin"
     source.write_bytes(bytes(range(256)) * 4096)
+    image = directory / "pixel.png"
+    image.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    ))
+    retry_source = directory / "retry.bin"
     links = {}
-    for kind, body in {
+    bodies = {
         "text": {"type": "text", "content": "PC → Android 中文"},
         "html": {"type": "html", "content": "<b>hello</b><script>throw 1</script>"},
         "link": {"type": "link", "content": "https://example.com/?q=snapget"},
         "file": {"type": "file", "file_path": str(source)},
+        "image": {"type": "file", "file_path": str(image)},
         "batch": {"type": "file", "files": [
             {"file_path": str(source), "filename": "first.bin"},
             {"file_path": str(source), "filename": "second.bin"},
         ]},
         "cancellation": {"type": "file", "file_path": str(source)},
-    }.items():
+        "mixed": {"type": "file", "files": [
+            {"file_path": str(image), "filename": "pixel.png"},
+            {"file_path": str(source), "filename": "source.bin"},
+        ]},
+        "partial": {"type": "file", "files": [
+            {"file_path": str(image), "filename": "pixel.png"},
+            {"file_path": str(retry_source), "filename": "retry.bin"},
+        ]},
+    }
+
+    def create_link(kind: str) -> None:
+        if kind == "partial":
+            retry_source.write_bytes(source.read_bytes())
+        body = bodies[kind]
         result = qr.handle_trigger(body)
         stash = qr.get_stash(result["stash_id"])
         links[kind] = {"sessionId": result["session_id"], "optCode": stash.opt_code}
+        if kind == "partial":
+            retry_source.unlink()
+
+    for kind in bodies:
+        create_link(kind)
     (directory / "links.json").write_text(json.dumps(links), encoding="utf-8")
 
     latest_pin = {"value": ""}
@@ -98,7 +123,7 @@ def run(directory: Path) -> None:
         "qr_trigger_handler": qr, "pin_display_callback": show_pin,
     }
     advertised = "--advertise" in sys.argv
-    host = "0.0.0.0" if advertised else "127.0.0.1"
+    host = "0.0.0.0" if advertised or "--listen" in sys.argv else "127.0.0.1"
     http = InstantShareHTTPServer(host=host, port=0, **dependencies)
     tls = InstantShareTLSServer(host=host, port=0, **dependencies)
     advertiser = None
@@ -107,6 +132,14 @@ def run(directory: Path) -> None:
         """Expose test fixture inputs outside the production PC protocol."""
 
         def do_GET(self) -> None:
+            if self.path == "/restore/partial":
+                retry_source.write_bytes(source.read_bytes())
+            if self.path.startswith("/refresh/"):
+                kind = self.path.removeprefix("/refresh/")
+                if kind not in bodies:
+                    self.send_error(404)
+                    return
+                create_link(kind)
             state = {
                 "httpPort": http.port, "tlsPort": tls.port, "links": links,
                 "deviceId": identity.device_id, "pin": latest_pin["value"],

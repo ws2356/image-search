@@ -25,9 +25,9 @@ pnpm test:device emulator-5554
 
 `dev` 只验证浏览器界面，不模拟原生功能成功。`build` 先构建 `apps/ui`，将页面与官方 WebView SDK 内置到 `apps/mobile/src/hybrid/html`，然后编译 App 资源；不会生成 APK / IPA。`hybrid/html` 是生成目录，不提交。
 
-uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite 5.2.8，对齐本次核查到的 HBuilderX 5.34 内置依赖；不能只单独升级某个 DCloud 包。目标 SDK 与该编译器的兼容性仍需原生构建验证。
+uni-app 编译依赖统一固定为 `3.0.0-alpha-5030820261124002`，Vue 3.4.21、Vite 5.2.8；不能只单独升级某个 DCloud 包。
 
-当前 `uni build` 的实际编译器标识为 `5.27 (vue3)`，安装的 HBuilderX 为 5.34；离线 SDK 必须按实际资源编译器匹配，尚未验证兼容。`test:native` 验证 Android 可复用 Java 模块与真实 PC 的配对、上传和下载协议；`test:device` 在指定 Android 设备上验证平台模块。这两种测试不需要 DCloud AppKey，前置条件与验收边界见 [Android 模块说明](./native/android/README.md)。
+当前 `uni build` 的实际编译器标识为 `5.38 (vue3)`，已与官方 Android SDK `5.38.82692_20261125` 完成 debug / release APK 构建。`test:native` 验证 Android 可复用 Java 模块与真实 PC 的配对、上传和下载协议；`test:device` 在指定 Android 设备上验证平台模块。这两种测试不需要 DCloud AppKey，前置条件与验收边界见 [Android 模块说明](./native/android/README.md)。
 
 ## 架构
 
@@ -58,7 +58,7 @@ Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版
 | `SNAPGET_ANDROID_SIGNING_DIR` | 可选：已有签名目录，默认 `native/android/signing.local` |
 | `HBUILDERX_CLI` | 可选：使用 HBuilderX CLI 时指定；本地 Gradle 打包脚本不依赖它 |
 
-在官方 [Android SDK 下载页](https://nativesupport.dcloud.net.cn/AppDocs/download/android.html) 获取 SDK。当前本机缺少该 SDK，因此完整宿主构建和发行验收仍被阻塞；不能用已有 HBuilderX 安装目录代替 SDK。
+在官方 [Android SDK 下载页](https://nativesupport.dcloud.net.cn/AppDocs/download/android.html) 获取 SDK；不能用 HBuilderX 安装目录代替 SDK。本机路径只配置到 `.env.local`。
 
 ## Android 调试和打包
 
@@ -76,7 +76,7 @@ pnpm package:android release aab
 
 `debug:android` 默认使用已运行的模拟器，或启动本机第一个 AVD；没有 AVD 时才选择已连接真机。支持显式设备/AVD，安装调试 APK、启动应用并显示日志。打包脚本先构建离线页面，再准备 DCloud 资源并调用 Gradle；debug / release 共用登记 AppKey 的签名身份。APK 产物会核对签名指纹；AAB 尚须验证最终安装分发及站点 App Links 签名配置。没有 SDK 时脚本明确失败，不生成占位安装包。
 
-正式 APK、模拟器/真机验证结果和未完成项以 [实施记录](./docs/IMPLEMENTATION_STATUS.md) 为准。当前还不能把平台测试 APK 当作完整 SnapGet App。
+正式 APK、模拟器/真机验证结果和未完成项以 [实施记录](./docs/IMPLEMENTATION_STATUS.md) 为准。
 
 AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置在原生 SDK 中，要求 AppID、包名和签名证书 SHA1 与申请信息一致。它们用于 DCloud 工具链和 SDK 配置，不是 SnapGet 传输 API 的凭据；业务仍通过局域网直连 PC。申请标识/密钥或使用云打包涉及 DCloud 平台，但不能因此推断文件传输经过 DCloud，也不能据此承诺整个 SDK 完全没有联网行为。普通资源构建和现有 JVM 协议测试不需要离线 AppKey。
 
@@ -99,7 +99,30 @@ pnpm android:signing info
 
 签名库、公开证书和随机密码文件保存在已忽略的 `native/android/signing.local/`，目录权限为 `700`，文件为 `600`；密码不打印、不放进命令行参数或 manifest。可通过 `SNAPGET_ANDROID_SIGNING_DIR` 指定已有父目录下的其他本机存储位置。妥善备份整个目录，后续构建继续使用同一签名身份。
 
-按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程已为两种构建显式配置同一项目签名；完整安装包的实际签名验证仍待 SDK 到位后执行。申请后的 AppKey 通过本机 `.env.local` 中的 `DCLOUD_APP_KEY` 配置，不提交到仓库。
+按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。两种 APK 已验证使用同一项目签名。申请后的 AppKey 通过本机 `.env.local` 中的 `DCLOUD_APP_KEY` 配置，不提交到仓库。
+
+## 完整 Android App 验证
+
+先连接模拟器的 `AndroidWifi` 网络，安装项目生成的 debug APK，再执行：
+
+```bash
+pnpm test:app emulator-5554
+```
+
+此测试操作完整 App 的 DOM、实时原生桥及系统分享面板，验证首次 PIN、错误重试、免 PIN 图片发送、各类型统一接收列表和逐项操作。测试 APK 提供实际跨应用 Content URI 授权，以及 Android 系统 NSD 广播；PC 使用现有未改动的协议服务。网络通过模拟器宿主地址 `10.0.2.2`，不使用 ADB reverse。外部 LAN 的 PC 广播和真实相机需单独检查，不能由该测试替代。
+
+安装 release APK 后可执行 `pnpm test:app emulator-5554 --release`。它使用 Android 可访问性控件和 ADB 截图，不要求发行包开启 WebView 调试。测试会重启 SnapGet，仅删除固定测试 UUID 的旧信任；请在没有待处理会话的测试模拟器运行。证据保存在 `native/android/app/build/app-tests/run-*`，PC 的身份、剪贴板与文件均隔离在该目录；测试结束停止自己的服务及测试 APK。
+
+## Android App Links
+
+```bash
+pnpm android:links
+pnpm android:links --check
+```
+
+生成 `dist/website/.well-known/assetlinks.json`，包名来自 manifest，SHA256 来自当前本地 APK 签名身份。将文件配置到 `dl.boldman.net` 的同名路径，使用 HTTPS、`200` 和 `application/json` 直接响应，避免整站重定向覆盖此路径。部署后运行内容检查，并在设备执行 `adb shell pm verify-app-links --re-verify net.boldman.snapget`、`adb shell pm get-app-links net.boldman.snapget`。使用 Play App Signing 时，还须加入商店实际分发签名的 SHA256。
+
+2026-12-05 实测站点目前将关联文件重定向到 `aurora.boldman.net` 后返回 404，因此自动打开 App 尚未验收。App 内扫码或粘贴原有 PC 分享链接不依赖站点关联。站点部署不由 APK 构建脚本执行。
 
 ## 文档
 
