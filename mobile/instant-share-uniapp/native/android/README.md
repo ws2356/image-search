@@ -1,28 +1,59 @@
 <!--
-Purpose: Describe independently verifiable Android protocol code and its native integration boundary.
+Purpose: Make native protocol, platform and complete-app validation independently reproducible.
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
-# Android 原生模块
+# Android 原生工程
 
-`security` 是可在 JVM 测试、可供 Android 26+ 使用的 Java 8 协议模块。当前实现原始 X25519 公钥交换、HKDF-SHA256、PIN / QR opt 配对认证、AES-256-GCM、Base64URL、P-256 证书与 DER 会话签名，以及单个对端的 TLS 公钥固定；不依赖 Vue 或 DCloud，不向网页暴露密钥。X25519 / HKDF 和证书编码使用固定版本的 Bouncy Castle，AES / HMAC / 签名使用系统 JCA，不注册或替换系统密码提供者。
+最低 Android 26，compile / target SDK 36；Java 17+ 运行 Gradle，源代码以 Java 8 为基线。Gradle wrapper、依赖版本和 SHA-256 校验元数据纳入仓库。完整 App 需要匹配版本的 DCloud 离线 SDK，平台测试不需要。
+
+| 模块 | 职责 |
+| --- | --- |
+| `security` | X25519 / HKDF-SHA256、AES-256-GCM、配对认证、Base64URL、P-256 证书与 DER 签名、TLS 公钥固定 |
+| `protocol` | HTTP 信任协商、签名 HTTPS 文本/原始图片上传、清单领取和流式下载 |
+| `platform` | Android Keystore 身份、原子信任存储、NSD、Content URI 暂存与会话控制 |
+| `app` | DCloud 宿主、原生插件桥接、系统分享/链接入口和逐项结果操作 |
+
+原生身份私钥不导出。证书保留 PC UUID OID `2.25.37020860436019521`；HTTPS 只固定当前连接的已配对对端公钥，不替换全局校验设置，也不发送 TLS 客户端证书。X25519 / HKDF 和证书编码使用固定版本的 Bouncy Castle，AES / HMAC / 签名使用系统 JCA。
+
+## JVM 与真实 PC 协议测试
+
+在项目 workspace 根运行：
 
 ```bash
-./gradlew :security:test :protocol:test
+pnpm test:native
 ```
 
-需要 Java 17+ 运行 Gradle；生成的代码以 Java 8 为基线。首次执行下载 Gradle 和 Maven 固定依赖，依赖校验值位于 `gradle/verification-metadata.xml`。测试需要仓库根目录 `.venv/bin/python` 可以导入现有 PC 依赖；可用 `SNAPGET_PC_PYTHON` 指定其他已配置的 Python。
+也可在本目录运行 `./gradlew :security:test :protocol:test`。首次执行需要下载固定的 Gradle / Maven 依赖。仓库根 `.venv/bin/python` 必须能够导入现有 PC 依赖；可用 `SNAPGET_PC_PYTHON` 指定其他已配置的 Python。
 
-测试先调用仓库中未改动的 PC `security.py` / `trust_crypto.py` 生成向量，再验证 Java 的公钥、共享密钥、会话密钥、配对认证及信封字节；另有 RFC 7748 固定向量及错误长度、非法公钥、篡改标签检查。生成文件保存在被忽略的 `security/build/`，不修改 PC 信任库或身份。
+当前共 36 项测试：21 项安全协议、7 项配对客户端、8 项传输客户端。真实 PC 模块生成固定输入向量并验证证书与签名；HTTP/TLS 测试启动未改动的 `InstantShareHTTPServer`、`InstantShareTLSServer`，使用真实注册表、路由、交付服务及 QR 领取逻辑，只替换用户身份/信任存储和系统剪贴板边界。
 
-`DeviceCertificate` 接受平台拥有的 P-256 密钥对，不负责存储或导出私钥；证书保留设备 UUID OID `2.25.37020860436019521` 和 DER UTF8String 编码。测试由真实 PC 读取生成的证书、验证 `ecdsa-sha256` 会话签名，并确认修改会话 ID 后验证失败；只替换 PC 的证书存储读取边界，测试不写入用户的信任库。
+覆盖首次 PIN、错误 PIN 重试、扫码 opt、免 PIN 复访、Unicode 文本、同会话多图、文本/HTML/链接领取、批量文件、错误签名身份、错误 TLS 公钥、地址回退、取消及部分文件清理。测试文件保存在 `security/build`、`protocol/build` 或系统临时目录，不写入用户 PC 信任库。
 
-`PinnedPeer` 从已确认的 PC 证书构造，先绑定设备 ID，再对当前连接固定公钥；同时检查有效期。它只配置传入连接的 TLS 和主机认证，不修改全局默认设置、不接受其他公钥、不跟随重定向，也不发送 TLS 客户端证书。真实本地 HTTPS 测试使用 PC 生成的自签证书，验证匹配公钥成功、错误公钥失败，以及相同公钥重新签发的证书可接受。
+## Android 平台测试
 
-这是原生能力的一部分。DCloud Module 适配、Android Keystore 持久身份、业务网络和系统入口仍需继续接入，尚未生成包含这些能力的 APK，也不能以 JVM 测试替代设备验收。离线 SDK 要匹配资源编译器版本；目前资源命令实际报告 `5.27 (vue3)`，本机 HBuilderX 安装版本为 5.34，不能据此宣称两者已匹配。
+无需 DCloud SDK 即可构建 Android library 和专用 instrumentation APK：
 
-## HTTP 配对
+```bash
+./gradlew -PandroidPlatform=true :platform:assembleDebugAndroidTest
+```
 
-`protocol/TrustSessionClient` 在原生工作线程同步执行一次配对，持有并在结束时擦除临时密钥。握手支持地址回退，PIN 请求与确认使用经过认证的信封，确认结果绑定预期 PC 的设备 ID；原始 HTTP 错误码保留在 `ProtocolException` 中。错误 PIN 可由用户显式重试；确认请求不会自动重发。所有请求有超时、响应大小限制并禁止重定向；`close()` 标记会话结束、断开当前 I/O，后续请求立即失败。
+在 workspace 根选择已启动的模拟器或已连接真机：
 
-集成测试会启动现有 PC `InstantShareHTTPServer`，使用真实路由、会话注册表、密钥派生、配对认证和加密逻辑，仅替换身份与信任证书存储边界。覆盖首次 PIN 配对、错误 PIN 后重试、扫码 opt 确认、多地址回退、错误设备 ID 和关闭后拒绝请求；另用不回复的本地服务验证等待中的 HTTP 请求能被取消。这个流程尚未接入 uni-app 主应用，也不代表 PC/手机真实局域网联调已通过。
+```bash
+pnpm test:device emulator-5554
+pnpm test:device R28M324N4HM
+pnpm test:device R28M324N4HM --discovery
+```
+
+测试脚本构建、安装测试 APK，启动隔离 PC 服务，通过 ADB reverse 转发随机端口，执行设备测试并保存日志；结束时只移除本次转发并停止本次 PC 服务。前置条件是 Java / Android SDK / ADB、已配置 PC Python，以及处于 `device` 状态的指定设备。脚本不会启动完整 SnapGet App。
+
+普通模式覆盖不可导出 Keystore 私钥、身份重建、信任持久化/删除、Content URI 内容和清理、文本优先/十项限制/不支持输入、立即取消和迟到回调，以及真实 PC PIN 重试、重入拒绝、免 PIN 复访、单项文本/HTML/链接和双文件接收。记录位于忽略的 `platform/build/device-tests/run-*`。
+
+`--discovery` 额外用真实 PC mDNS 实现广播临时测试服务，要求 Android NSD 在 30 秒内发现同名设备及正确端口。只有该项使用实际多播；普通模式的传输走 ADB 转发，不能证明 LAN 可达。2026-12-05 两台设备的普通模式通过；发现模式均超时，PC 日志有多播 `No route to host`，尚未通过 LAN 验收。
+
+## 完整应用
+
+配置、调试和 APK/AAB 入口见 [项目 README](../../README.md)。`-PandroidApp=true` 才加载 `app` 与 DCloud 依赖；默认 JVM 测试不会解析 Android 插件，`-PandroidPlatform=true` 只加载平台模块。
+
+当前本机未配置 DCloud Android 离线 SDK。完整宿主、插件、相机、系统分享 UI 和 release APK 仍需构建运行后验收。资源编译器报告 `5.27 (vue3)`，HBuilderX 安装版本为 5.34；必须匹配实际资源和 SDK 版本，不能视为已经兼容。

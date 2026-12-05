@@ -10,7 +10,7 @@ if [[ -f "$local_config" ]]; then
   while IFS='=' read -r config_name config_value; do
     config_value="${config_value%$'\r'}"
     case "$config_name" in
-      DCLOUD_APP_KEY|DCLOUD_ANDROID_SDK|HBUILDERX_CLI|ANDROID_HOME)
+      DCLOUD_APP_KEY|DCLOUD_ANDROID_SDK|DCLOUD_ANDROID_LIBS|DCLOUD_PROPERTIES_XML|HBUILDERX_CLI|ANDROID_HOME|ANDROID_SDK_ROOT|SNAPGET_ANDROID_SIGNING_DIR)
         if [[ -z "${!config_name:-}" ]]; then
           printf -v "$config_name" '%s' "$config_value"
           export "$config_name"
@@ -77,13 +77,35 @@ if [[ "$mode" == android-offline ]]; then
   check_command adb
   check_command emulator
   if command -v emulator >/dev/null 2>&1; then emulator -list-avds; fi
+  android_sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+  if [[ -n "$android_sdk" && -d "$android_sdk/platforms/android-36" && -d "$android_sdk/build-tools/36.0.0" ]]; then
+    printf 'OK   Android SDK 36 and Build Tools 36.0.0\n'
+  else
+    printf 'MISS Set ANDROID_HOME or ANDROID_SDK_ROOT with Android SDK 36 and Build Tools 36.0.0.\n'
+    failed=1
+  fi
   if [[ -n "${DCLOUD_ANDROID_SDK:-}" && -d "$DCLOUD_ANDROID_SDK" ]]; then
     printf 'OK   DCLOUD_ANDROID_SDK\n'
   else
     printf 'MISS Set DCLOUD_ANDROID_SDK to an extracted, matching DCloud offline SDK.\n'
     failed=1
   fi
+  if [[ -n "${DCLOUD_ANDROID_LIBS:-}" && ! -d "$DCLOUD_ANDROID_LIBS" ]]; then
+    printf 'MISS DCLOUD_ANDROID_LIBS directory does not exist.\n'
+    failed=1
+  fi
+  if [[ -n "${DCLOUD_PROPERTIES_XML:-}" && ! -f "$DCLOUD_PROPERTIES_XML" ]]; then
+    printf 'MISS DCLOUD_PROPERTIES_XML file does not exist.\n'
+    failed=1
+  fi
   check_config DCLOUD_APP_KEY
+  signing_dir="${SNAPGET_ANDROID_SIGNING_DIR:-$project_dir/native/android/signing.local}"
+  if [[ -f "$signing_dir/snapget.keystore" && -f "$signing_dir/password.txt" ]]; then
+    printf 'OK   Project signing identity\n'
+  else
+    printf 'MISS Run pnpm android:signing create or set SNAPGET_ANDROID_SIGNING_DIR to the registered signing identity.\n'
+    failed=1
+  fi
   printf 'INFO Offline AppKey must match the AppID, Android package name and signing certificate SHA1.\n'
 elif [[ "$mode" == android-cloud ]]; then
   printf 'INFO Cloud packaging uses HBuilderX/DCloud account, package and signing configuration; local offline SDK/AppKey are not checked.\n'

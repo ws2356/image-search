@@ -20,29 +20,63 @@ pnpm typecheck
 pnpm test
 pnpm test:native
 pnpm build
+pnpm test:device emulator-5554
 ```
 
 `dev` 只验证浏览器界面，不模拟原生功能成功。`build` 先构建 `apps/ui`，将页面与官方 WebView SDK 内置到 `apps/mobile/src/hybrid/html`，然后编译 App 资源；不会生成 APK / IPA。`hybrid/html` 是生成目录，不提交。
 
 uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite 5.2.8，对齐本次核查到的 HBuilderX 5.34 内置依赖；不能只单独升级某个 DCloud 包。目标 SDK 与该编译器的兼容性仍需原生构建验证。
 
-当前 `uni build` 的实际编译器标识为 `5.27 (vue3)`，安装的 HBuilderX 为 5.34；离线 SDK 必须按实际资源编译器匹配，尚未验证兼容。`test:native` 只验证 Android 可复用 Java 模块及真实 PC 密码协议，不需要 DCloud AppKey，前置条件见 [Android 模块说明](./native/android/README.md)。
+当前 `uni build` 的实际编译器标识为 `5.27 (vue3)`，安装的 HBuilderX 为 5.34；离线 SDK 必须按实际资源编译器匹配，尚未验证兼容。`test:native` 验证 Android 可复用 Java 模块与真实 PC 的配对、上传和下载协议；`test:device` 在指定 Android 设备上验证平台模块。这两种测试不需要 DCloud AppKey，前置条件与验收边界见 [Android 模块说明](./native/android/README.md)。
 
 ## 架构
 
 - `apps/mobile`：nvue 容器使用 `@onPostMessage` 接收实时消息，以 `evalJS` 返回结构化响应。
 - `apps/ui`：标准 DOM 中的 Vue 页面、页面局部状态和最少共享样式。
 - `packages/core`：不依赖 UI 或平台的协议契约、会话控制与数据转换。
+- `native/android/security`、`protocol`：密码协议、证书、配对客户端与固定公钥的流式 HTTPS。
+- `native/android/platform`：Keystore 身份、信任仓库、NSD、Content URI 暂存与原生会话控制器。
+- `native/android/app`：DCloud 宿主、原生插件适配、系统分享和链接入口。
 - `scripts`：环境检查、UI 构建、资源嵌入及原生运行入口。
 - `tests`：纯逻辑与协议兼容测试。
 
-页面仅加载内置资源。原生密钥和文件内容不交给网页；后续原生接口仅暴露必要元数据及受控文件引用。
+页面仅加载内置资源。原生私钥不交给网页；文件以受控句柄引用，图片预览使用 FileProvider URI。原生会话独立于 WebView 生命周期；页面重建后读取带版本的快照，进度和发现结果通过事件更新。单项与多项接收共用卡片列表，已完成项可在其余项目失败或取消后继续操作。
 
 ## 原生环境
 
 `pnpm run doctor` 默认检查当前选定的 Android 本地离线打包路线。`pnpm run doctor resources` 只检查 Node/pnpm，不要求 DCloud 配置或原生工具链；`pnpm run doctor android-cloud` 检查云打包相关配置，不要求本地离线 SDK / AppKey。所有模式都暂时跳过 iOS；诊断通过只表示所列前置条件存在，不代表原生插件或打包已验证。
 
-Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。AppID `__UNI__9EE898B` 和 Android 包名 `net.boldman.snapget` 已写入 `apps/mobile/src/manifest.json`，作为项目标识的唯一来源；不需要重复设置 `DCLOUD_APP_ID`，若已有此环境变量则必须一致。本机私密配置可写入被 Git 忽略且权限限为当前用户的 `.env.local`，`doctor` 会读取 `DCLOUD_ANDROID_SDK`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI` 和 `ANDROID_HOME`；也可通过环境变量覆盖。原生工程接入时还需将 manifest 中的标识同步到原生工程，并验证包名、签名与 AppKey 匹配。不把签名材料或机器路径提交到仓库。
+Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。AppID `__UNI__9EE898B` 和 Android 包名 `net.boldman.snapget` 已写入 `apps/mobile/src/manifest.json`，作为项目标识的唯一来源；不需要重复设置 `DCLOUD_APP_ID`，若已有此环境变量则必须一致。原生 Gradle 工程和资源准备脚本从该 manifest 读取标识。本机私密配置放在被 Git 忽略且权限为 `600` 的 `.env.local`，环境变量可覆盖相同配置。不把签名材料或机器路径提交到仓库。
+
+| 配置 | 用途 |
+| --- | --- |
+| `DCLOUD_ANDROID_SDK` | 已解压、与资源编译器匹配的官方 Android 离线 SDK 根目录 |
+| `DCLOUD_ANDROID_LIBS` | 可选：SDK 示例中含 `uniapp-v8-release.aar` 及所需模块的 libs 目录；默认自动查找 |
+| `DCLOUD_PROPERTIES_XML` | 可选：官方示例 `assets/data/dcloud_properties.xml`；默认自动查找 |
+| `DCLOUD_APP_KEY` | 与本项目 AppID、包名及 APK 签名 SHA1 对应的离线 AppKey |
+| `ANDROID_HOME` / `ANDROID_SDK_ROOT` | Android SDK 路径，安装 SDK 36 与 Build Tools 36.0.0 |
+| `SNAPGET_ANDROID_SIGNING_DIR` | 可选：已有签名目录，默认 `native/android/signing.local` |
+| `HBUILDERX_CLI` | 可选：使用 HBuilderX CLI 时指定；本地 Gradle 打包脚本不依赖它 |
+
+在官方 [Android SDK 下载页](https://nativesupport.dcloud.net.cn/AppDocs/download/android.html) 获取 SDK。当前本机缺少该 SDK，因此完整宿主构建和发行验收仍被阻塞；不能用已有 HBuilderX 安装目录代替 SDK。
+
+## Android 调试和打包
+
+配置好 SDK 后执行：
+
+```bash
+pnpm build
+pnpm android:prepare
+pnpm debug:android
+pnpm debug:android --serial R28M324N4HM
+pnpm debug:android --avd Medium_Phone_API_37.0
+pnpm package:android release apk
+pnpm package:android release aab
+```
+
+`debug:android` 默认使用已运行的模拟器，或启动本机第一个 AVD；没有 AVD 时才选择已连接真机。支持显式设备/AVD，安装调试 APK、启动应用并显示日志。打包脚本先构建离线页面，再准备 DCloud 资源并调用 Gradle；debug / release 共用登记 AppKey 的签名身份。APK 产物会核对签名指纹；AAB 尚须验证最终安装分发及站点 App Links 签名配置。没有 SDK 时脚本明确失败，不生成占位安装包。
+
+正式 APK、模拟器/真机验证结果和未完成项以 [实施记录](./docs/IMPLEMENTATION_STATUS.md) 为准。当前还不能把平台测试 APK 当作完整 SnapGet App。
 
 AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置在原生 SDK 中，要求 AppID、包名和签名证书 SHA1 与申请信息一致。它们用于 DCloud 工具链和 SDK 配置，不是 SnapGet 传输 API 的凭据；业务仍通过局域网直连 PC。申请标识/密钥或使用云打包涉及 DCloud 平台，但不能因此推断文件传输经过 DCloud，也不能据此承诺整个 SDK 完全没有联网行为。普通资源构建和现有 JVM 协议测试不需要离线 AppKey。
 
@@ -65,7 +99,7 @@ pnpm android:signing info
 
 签名库、公开证书和随机密码文件保存在已忽略的 `native/android/signing.local/`，目录权限为 `700`，文件为 `600`；密码不打印、不放进命令行参数或 manifest。可通过 `SNAPGET_ANDROID_SIGNING_DIR` 指定已有父目录下的其他本机存储位置。妥善备份整个目录，后续构建继续使用同一签名身份。
 
-按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程接入时需要显式为两种构建配置这一签名，不能直接使用 Android 默认 debug 签名；当前脚本只准备签名材料，还未接入 APK 构建。申请后的 AppKey 通过本机 `.env.local` 中的 `DCLOUD_APP_KEY` 配置，不提交到仓库。
+按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程已为两种构建显式配置同一项目签名；完整安装包的实际签名验证仍待 SDK 到位后执行。申请后的 AppKey 通过本机 `.env.local` 中的 `DCLOUD_APP_KEY` 配置，不提交到仓库。
 
 ## 文档
 
