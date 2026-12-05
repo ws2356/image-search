@@ -1,6 +1,6 @@
 {
   "name": "SnapGet",
-  "appid": "",
+  "appid": "__UNI__9EE898B",
   "description": "Local network sharing",
   "versionName": "0.1.0",
   "versionCode": "1",
@@ -14,6 +14,7 @@
     },
     "distribute": {
       "android": {
+        "packagename": "net.boldman.snapget",
         "minSdkVersion": 26,
         "targetSdkVersion": 36,
         "permissions": [

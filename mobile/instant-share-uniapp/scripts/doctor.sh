@@ -3,6 +3,7 @@
 # Author: GPT-6 (Codex)
 # Created: 2026-12-05
 set -uo pipefail
+project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mode="${1:-android-offline}"
 case "$mode" in
   resources|android-offline|android-cloud) ;;
@@ -37,7 +38,25 @@ if [[ "$mode" != resources ]]; then
   else
     printf 'INFO Set HBUILDERX_CLI to HBuilderX executable cli for IDE device running/packaging.\n'
   fi
-  check_config DCLOUD_APP_ID
+  if ! node - "$project_dir/apps/mobile/src/manifest.json" <<'NODE'
+const fs = require('node:fs');
+const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const appId = manifest.appid;
+const packageName = manifest['app-plus']?.distribute?.android?.packagename;
+if (!appId || !packageName) {
+  console.error('MISS Configure the DCloud AppID and Android package name in manifest.json.');
+  process.exit(1);
+}
+if (process.env.DCLOUD_APP_ID && process.env.DCLOUD_APP_ID !== appId) {
+  console.error('MISS DCLOUD_APP_ID conflicts with manifest.json; use the project AppID.');
+  process.exit(1);
+}
+console.log(`OK   DCloud AppID ${appId}`);
+console.log(`OK   Android package ${packageName}`);
+NODE
+  then
+    failed=1
+  fi
 fi
 if [[ "$mode" == android-offline ]]; then
   check_command java
