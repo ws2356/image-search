@@ -199,8 +199,8 @@ async function cameraChecks() {
   await until(() => hierarchy().includes('text="Scan code"'), "native scanner");
   await until(() => /Active Camera Clients:\s*\[\s*\([^)]*Client Package Name: net\.boldman\.snapget/.test(
     shell("dumpsys", "media.camera")), "camera opened by SnapGet");
-  shell("screencap", "-p", "/sdcard/snapget-app-test.png");
-  adb("pull", "/sdcard/snapget-app-test.png", join(directory, "camera-preview.png"));
+  shell("screencap", "-p", capturePath);
+  adb("pull", capturePath, join(directory, "camera-preview.png"));
   evidence.push("camera-preview");
   console.log("PASS camera-preview");
   shell("input", "keyevent", "BACK");

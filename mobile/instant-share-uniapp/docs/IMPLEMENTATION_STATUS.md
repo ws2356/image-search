@@ -94,10 +94,14 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 | Vant 虚拟相机 | 原生相机识别真实 PC 二维码，完成签名 TLS 文本领取，页面显示 `PC → Android 中文` | `virtual-camera/received.png`、`received.json` |
 | 最终产物核对 | 文件图标修正后重建 debug / release APK 与 AAB；最终 release APK 和重新生成安装的 AAB 分包均实际领取混合清单并复核截图 | `final-release-smoke/apk/`、`final-release-smoke/aab/` |
 | 内容选择 debug | 32 项通过：原有完整回归，加外部 PDF 自动填入/发送、来源弹窗与返回键、空剪贴板、文本/链接/图片粘贴、文件和照片系统选择/取消/预览/发送 | `run-Qf7hC7` |
+| 内容选择 release APK | 实际安装新 release APK，关闭 WebView 调试；22 项通过，覆盖三种来源、预览、取消、普通文件和相册原始字节交付，以及接收与相机回归 | `run-CZ72qH` |
+| 内容选择 release AAB 分包 | 新 AAB 经 bundletool 1.18.3 校验并生成设备分包，实际安装 base、arm64、en 和 xxhdpi；同一套 22 项发行回归全部通过 | `run-24ivWp` |
 
 虚拟相机测试将实际 PC 协议服务返回的会话参数按现有链接格式编码为 QR，加载到 Emulator 的 `virtualscene-image wall`，调整虚拟相机物理位置后由 DCloud 原生扫描器实际解码。没有使用链接 Intent 代替解码；该项证明扫描到领取的完整链路，不代替物理镜头、对焦与真实显示屏条件验收。
 
 实际 WebView 中两种离线字体均通过 `document.fonts.load` 返回对应的 `loaded` 字体。回归曾发现驱动在异步发现尚未返回时点击禁用的发送按钮，已改为等待可用状态；release 驱动也对 Vant 图标字形和空白作定位归一化，没有修改业务状态绕过检查。最后核对截图时将不存在的 `file-o` 替换为有效的 `description-o`，随后重建全部安装产物。
+
+本轮发行驱动额外核对安装包不带 `DEBUGGABLE`，等待搜索占位收起后再定位发送按钮；截图写入设备测试临时目录，避免进入系统相册。系统照片选择器可能返回数字文件名，因此相册断言核对缩略图/图片项及交付的原始字节，不依赖展示名。
 
 ## 发布前剩余检查
 
