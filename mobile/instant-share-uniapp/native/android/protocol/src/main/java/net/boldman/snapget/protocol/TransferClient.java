@@ -97,8 +97,14 @@ public final class TransferClient implements AutoCloseable {
     /** Upload an image as the raw body, keeping only a small copy buffer in memory. */
     public synchronized JsonObject sendImage(InputStream input, long size, String contentType,
         String filename, int imageCount, Progress progress) throws IOException, GeneralSecurityException {
-        if (imageCount < 1 || imageCount > 10) throw new IllegalArgumentException("Invalid image count");
-        return upload("/image", input, size, contentType, filename, imageCount, progress);
+        return sendFile(input, size, contentType, filename, imageCount, true, progress);
+    }
+
+    /** Stream documents through the file endpoint; image-only batches keep the existing protocol. */
+    public synchronized JsonObject sendFile(InputStream input, long size, String contentType,
+        String filename, int count, boolean image, Progress progress) throws IOException, GeneralSecurityException {
+        if (count < 1 || count > 10) throw new IllegalArgumentException("Invalid file count");
+        return upload(image ? "/image" : "/file", input, size, contentType, filename, count, progress);
     }
 
     /** Discover inline content and downloadable items without claiming all files. */
@@ -156,9 +162,12 @@ public final class TransferClient implements AutoCloseable {
             requireHeader(contentType);
             connection.setRequestProperty("Content-Type", contentType);
             if (filename != null) {
-                requireHeader(filename);
-                connection.setRequestProperty("X-Instant-Share-Filename", filename);
-                connection.setRequestProperty("X-Image-Count", Integer.toString(imageCount));
+                String asciiName = filename.replaceAll("[^\\x20-\\x7E]", "_");
+                requireHeader(asciiName);
+                connection.setRequestProperty("X-Instant-Share-Filename", asciiName);
+                if ("/file".equals(path)) connection.setRequestProperty("X-Instant-Share-Filename-Encoded",
+                    java.net.URLEncoder.encode(filename, "UTF-8"));
+                connection.setRequestProperty("/file".equals(path) ? "X-File-Count" : "X-Image-Count", Integer.toString(imageCount));
             }
             if (size >= 0) connection.setFixedLengthStreamingMode(size);
             else connection.setChunkedStreamingMode(64 * 1024);

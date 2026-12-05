@@ -106,6 +106,28 @@ class TransferClientTest {
     }
 
     @Test
+    void uploadsOrdinaryFileBatchesAndEmptyFilesOnRevisit() throws Exception {
+        String session = pair("file");
+        byte[] bytes = "ordinary file 中文".getBytes(StandardCharsets.UTF_8);
+        try (TransferClient client = client(session)) {
+            for (String filename : Arrays.asList("document.txt", "资料.zip")) {
+                assertTrue(client.sendFile(new ByteArrayInputStream(bytes), bytes.length,
+                    "application/octet-stream", filename, 2, false, (completed, total) -> {}).get("accepted").getAsBoolean());
+                assertArrayEquals(bytes, Files.readAllBytes(directory.resolve("uploads/" + filename)));
+            }
+            ProtocolException excess = assertThrows(ProtocolException.class, () -> client.sendFile(
+                new ByteArrayInputStream(bytes), bytes.length, "application/octet-stream", "excess.bin", 2,
+                false, (completed, total) -> {}));
+            assertEquals("TRANSFER_LIMIT_EXCEEDED", excess.errorCode);
+        }
+        try (TransferClient revisit = client(UUID.randomUUID().toString())) {
+            assertTrue(revisit.sendFile(new ByteArrayInputStream(new byte[0]), 0, "application/octet-stream",
+                "empty.bin", 1, false, (completed, total) -> {}).get("accepted").getAsBoolean());
+            assertEquals(0, Files.size(directory.resolve("uploads/empty.bin")));
+        }
+    }
+
+    @Test
     void receivesInlineKindsAndClaimsThemThroughDownload() throws Exception {
         for (String kind : Arrays.asList("text", "html", "link")) {
             try (TransferClient client = qr(kind)) {

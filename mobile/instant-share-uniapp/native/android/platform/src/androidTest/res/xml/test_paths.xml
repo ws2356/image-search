@@ -1,8 +1,9 @@
 <!--
-Purpose: Expose fixture images only inside the instrumentation APK's cache.
+Purpose: Expose test-owned inputs and staged previews inside the instrumentation APK's cache.
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="fixtures" path="fixtures/" />
+    <cache-path name="staged" path="snapget/" />
 </paths>

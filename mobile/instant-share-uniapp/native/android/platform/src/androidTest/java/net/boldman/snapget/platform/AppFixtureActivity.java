@@ -8,10 +8,13 @@ package net.boldman.snapget.platform;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.net.Uri;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.nio.file.Files;
@@ -20,12 +23,28 @@ import java.util.ArrayList;
 /** This component exists only in the separately installed platform test APK. */
 public final class AppFixtureActivity extends Activity {
     private static NsdManager.RegistrationListener registration;
+    private static final ArrayList<Uri> pickerFixtures = new ArrayList<>();
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         try {
             Intent input = getIntent();
+            if (input.hasExtra("clipboard")) {
+                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(
+                    ClipData.newPlainText("SnapGet input test", input.getStringExtra("clipboard")));
+            }
+            if (input.getBooleanExtra("seedPicker", false)) {
+                seedPicker("snapget-picker-photo.png", "image/png",
+                    android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", android.util.Base64.DEFAULT),
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                seedPicker("snapget-picker-file.txt", "text/plain", "SnapGet file picker 中文".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI);
+            }
+            if (input.getBooleanExtra("cleanupPicker", false)) {
+                for (Uri uri : pickerFixtures) getContentResolver().delete(uri, null, null);
+                pickerFixtures.clear();
+            }
             NsdManager manager = (NsdManager) getSystemService(NSD_SERVICE);
             if (input.getBooleanExtra("stop", false)) {
                 if (registration != null) manager.unregisterService(registration);
@@ -52,16 +71,23 @@ public final class AppFixtureActivity extends Activity {
                 manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, registration);
             }
             int count = input.getIntExtra("images", 0);
-            if (count > 0) {
+            boolean document = input.getBooleanExtra("file", false);
+            if (count > 0 || document || input.getBooleanExtra("clipboardImage", false)) {
                 File fixtures = new File(getCacheDir(), "fixtures");
                 if (!fixtures.isDirectory() && !fixtures.mkdirs()) throw new IllegalStateException("Cannot create fixtures");
-                File image = new File(fixtures, "host-test.png");
-                Files.write(image.toPath(), android.util.Base64.decode(
+                File image = new File(fixtures, document ? "host-test.pdf" : "host-test.png");
+                Files.write(image.toPath(), document ? "%PDF-1.4\nSnapGet ordinary file\n%%EOF".getBytes(java.nio.charset.StandardCharsets.UTF_8) : android.util.Base64.decode(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
                     android.util.Base64.DEFAULT));
                 Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", image);
+                if (input.getBooleanExtra("clipboardImage", false)) {
+                    ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(
+                        ClipData.newUri(getContentResolver(), "SnapGet clipboard image", uri));
+                    return;
+                }
+                if (document) count = 1;
                 Intent share = new Intent(count == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE)
-                    .setType("image/png")
+                    .setType(document ? "application/pdf" : "image/png")
                     .setClassName("net.boldman.snapget", "net.boldman.snapget.SnapGetEntry")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 share.setClipData(ClipData.newRawUri("test image", uri));
@@ -78,5 +104,19 @@ public final class AppFixtureActivity extends Activity {
         } finally {
             finish();
         }
+    }
+
+    private void seedPicker(String name, String mime, byte[] bytes, Uri collection) throws Exception {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = getContentResolver().insert(collection, values);
+        if (uri == null) throw new IllegalStateException("Unable to seed picker");
+        pickerFixtures.add(uri);
+        try (java.io.OutputStream output = getContentResolver().openOutputStream(uri)) { output.write(bytes); }
+        values.clear();
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        getContentResolver().update(uri, values, null, null);
     }
 }

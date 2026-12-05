@@ -18,6 +18,7 @@ class PayloadClass(str, Enum):
     TEXT = "text"
     LINK = "link"
     IMAGE = "image"
+    FILE = "file"
 
 
 class TargetIntent(str, Enum):
@@ -70,6 +71,7 @@ TRUST_APPLY_PATH = f"{API_PREFIX}/trust/apply"
 TRUST_CONFIRM_PATH = f"{API_PREFIX}/trust/confirm"
 TRANSFER_TEXT_PATH = f"{API_PREFIX}/transfer/text"
 TRANSFER_IMAGE_PATH = f"{API_PREFIX}/transfer/image"
+TRANSFER_FILE_PATH = f"{API_PREFIX}/transfer/file"
 TRANSFER_MANIFEST_PATH = f"{API_PREFIX}/transfer/manifest"
 TRANSFER_DOWNLOAD_PATH = f"{API_PREFIX}/transfer/download"
 QR_TRIGGER_PATH = f"{API_PREFIX}/qr-trigger"
@@ -112,6 +114,7 @@ _ALLOWED_TARGETS = {
     PayloadClass.TEXT: {TargetIntent.CLIPBOARD_ONLY},
     PayloadClass.LINK: {TargetIntent.CLIPBOARD_ONLY},
     PayloadClass.IMAGE: {TargetIntent.CLIPBOARD_OR_FILE},
+    PayloadClass.FILE: {TargetIntent.CLIPBOARD_OR_FILE},
 }
 _TERMINAL_DELIVERY_STATES = {
     SessionState.DONE,
@@ -240,6 +243,16 @@ class DownloadedImagePayload:
             "manifest": dict(self.manifest),
             "size_bytes": size,
         }
+
+
+@dataclass(frozen=True)
+class DownloadedFilePayload:
+    """A streamed document upload whose temporary bytes stay outside application memory."""
+
+    metadata: InstantShareMetadata
+    temp_file_path: str
+    filename: str | None = None
+    content_type: str = "application/octet-stream"
 
 
 @dataclass(frozen=True)

@@ -96,9 +96,46 @@ public final class PlatformInstrumentation extends Instrumentation {
         Intent mixed = new Intent(image).putExtra(Intent.EXTRA_TEXT, "text wins");
         store.accept(mixed);
         payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
-        check("text".equals(payload.get("type").getAsString()) && payload.get("ignored").getAsInt() == 1,
-            "Text takes precedence over images and reports excluded content");
+        check("image".equals(payload.get("type").getAsString()) && payload.get("ignored").getAsInt() == 1,
+            "Attachments take precedence over captions and report excluded content");
         store.dismiss(payload.get("id").getAsString());
+        File document = new File(fixtures, "notes.txt");
+        Files.write(document.toPath(), "shared text file 中文".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Uri documentUri = FileProvider.getUriForFile(getContext(), "net.boldman.snapget.platform.test.files", document);
+        store.accept(new Intent(Intent.ACTION_SEND).setData(documentUri));
+        payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
+        staged = payload.getAsJsonArray("files").get(0).getAsJsonObject();
+        check("file".equals(payload.get("type").getAsString()), "A picker URI must become a document payload");
+        check(staged.get("previewText").getAsString().equals("shared text file 中文"), "Text documents have a bounded preview");
+        check(Arrays.equals(Files.readAllBytes(document.toPath()),
+            Files.readAllBytes(store.file(staged.get("handle").getAsString()).toPath())), "Document bytes must be preserved");
+        File stagedDocument = store.file(staged.get("handle").getAsString());
+        store.dismiss(payload.get("id").getAsString());
+        check(!stagedDocument.exists(), "Dismiss must remove staged document bytes");
+        ArrayList<Uri> mixedUris = new ArrayList<>();
+        mixedUris.add(uri);
+        mixedUris.add(documentUri);
+        store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, mixedUris));
+        payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
+        check("file".equals(payload.get("type").getAsString()) && payload.getAsJsonArray("files").size() == 2,
+            "Mixed document and photo shares keep every attachment in a file batch");
+        store.dismiss(payload.get("id").getAsString());
+        File thumbnailName = new File(fixtures, ".preview.jpg");
+        byte[] png = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            android.util.Base64.DEFAULT);
+        Files.write(thumbnailName.toPath(), png);
+        Uri thumbnailUri = FileProvider.getUriForFile(getContext(), "net.boldman.snapget.platform.test.files", thumbnailName);
+        store.accept(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, thumbnailUri));
+        payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
+        staged = payload.getAsJsonArray("images").get(0).getAsJsonObject();
+        File original = store.file(staged.get("handle").getAsString());
+        check(staged.has("previewUrl"), "A decoded image must have a content URI thumbnail");
+        check(Arrays.equals(png, Files.readAllBytes(original.toPath())), "Thumbnail creation must preserve the original image");
+        File thumbnail = new File(original.getPath() + ".preview.jpg");
+        check(thumbnail.exists(), "Thumbnail is staged separately");
+        store.dismiss(payload.get("id").getAsString());
+        check(!original.exists() && !thumbnail.exists(), "Dismiss removes original and thumbnail together");
         ArrayList<Uri> many = new ArrayList<>();
         for (int index = 0; index < 12; index++) many.add(uri);
         store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many));

@@ -20,6 +20,7 @@ if (!serial?.startsWith("emulator-") || extra.length && !release) {
 }
 const packageName = "net.boldman.snapget";
 const fixtureComponent = "net.boldman.snapget.platform.test/net.boldman.snapget.platform.AppFixtureActivity";
+const capturePath = "/data/local/tmp/snapget-app-test.png";
 const evidenceRoot = join(native, "app/build/app-tests");
 mkdirSync(evidenceRoot, { recursive: true });
 const directory = mkdtempSync(join(evidenceRoot, "run-"));
@@ -148,8 +149,8 @@ async function fill(selector, value) {
 async function record(name) {
   writeFileSync(join(directory, `${name}.txt`), await body());
   if (release) {
-    shell("screencap", "-p", "/sdcard/snapget-app-test.png");
-    adb("pull", "/sdcard/snapget-app-test.png", join(directory, `${name}.png`));
+    shell("screencap", "-p", capturePath);
+    adb("pull", capturePath, join(directory, `${name}.png`));
   } else {
     const capture = await cdp("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(directory, `${name}.png`), Buffer.from(capture.data, "base64"));
@@ -207,6 +208,158 @@ async function cameraChecks() {
   await record("camera-canceled");
 }
 
+async function selectSource(text) {
+  await click("选择内容");
+  await sourceSheetVisible();
+  await click(text);
+}
+
+async function sourceSheetVisible() {
+  await until(async () => {
+    if (release) {
+      const visible = nodes(hierarchy());
+      return ["从相册选照片", "从文件 App 选文件", "粘贴剪贴板内容"].every(text =>
+        visible.some(node => node.text === text));
+    }
+    return evaluate(`(() => {
+      const items = [...document.querySelectorAll('.van-action-sheet__item')];
+      return items.length === 3 && items.every(item => item.getBoundingClientRect().bottom <= innerHeight);
+    })()`);
+  }, "three visible input sources");
+}
+
+async function inputReady() {
+  await appForeground();
+  if (!release) await until(() => evaluate("!document.querySelector('section[aria-label=\"发送到电脑\"] button').disabled"), "input ready");
+}
+
+async function photoPreview(filename) {
+  await until(async () => (await body()).includes(filename ?? "1 张图片"), "image preview");
+  if (!release) await until(() => evaluate("[...document.querySelectorAll('.outbound-files img')].some(image => image.complete && image.naturalWidth > 0)"), "image thumbnail");
+}
+
+async function systemTap(text) {
+  const target = await until(() => nodes(hierarchy()).find(node =>
+    node.text === text || node["content-desc"] === text), `system control ${text}`);
+  assert.ok(tapNode(target));
+}
+
+async function sendSelected() {
+  if (!release) assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Content must be selected automatically");
+  await click("重新搜索电脑");
+  if (release) {
+    await until(async () => {
+      const text = await body();
+      return text.includes("SnapGet host test ·") && !text.includes("正在搜索局域网中的电脑");
+    }, "settled rediscovery for selected input");
+    await click("SnapGet host test · 10.0.2.2、10.0.2.16");
+  } else {
+    await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery for selected input");
+    await evaluate("document.querySelector('input[name=device]').click()");
+  }
+  await click("发送到选中的电脑");
+  await until(async () => (await body()).includes("分享完成"), "selected content delivered");
+}
+
+async function inputChecks() {
+  shell("am", "force-stop", packageName);
+  shell("am", "start", "-n", fixtureComponent, "--ez", "file", "true");
+  if (release) await appForeground();
+  else await connect();
+  await until(async () => (await body()).includes("host-test.pdf"), "cold ordinary file auto-fill");
+  if (!release) assert.equal(await evaluate("document.querySelectorAll('.outbound-files img').length"), 0);
+  await record("cold-file-preview");
+  await sendSelected();
+  assert.equal(readFileSync(join(directory, "uploads/host-test.pdf"), "utf8"), "%PDF-1.4\nSnapGet ordinary file\n%%EOF");
+  await record("cold-file-preview-and-send");
+  await finish();
+
+  await click("选择内容");
+  await sourceSheetVisible();
+  await record("input-source-sheet");
+  shell("input", "keyevent", "BACK");
+  await until(async () => release ? !nodes(hierarchy()).some(node => node.text === "粘贴剪贴板内容")
+    : evaluate("!document.querySelector('.van-action-sheet') || getComputedStyle(document.querySelector('.van-action-sheet')).display === 'none'"), "Back dismisses source sheet");
+  await appForeground();
+  await record("input-source-sheet-back");
+
+  shell("am", "start", "-n", fixtureComponent, "--es", "clipboard", "");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
+  await selectSource("粘贴剪贴板内容");
+  await until(async () => (await body()).includes("没有可发送的内容"), "empty clipboard feedback");
+  await record("clipboard-empty");
+  await click("知道了");
+  for (const text of ["SnapGet clipboard 中文", "https://example.com/clipboard"]) {
+    shell("am", "start", "-n", fixtureComponent, "--es", "clipboard", text);
+    shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+    await appForeground();
+    await selectSource("粘贴剪贴板内容");
+    await until(async () => (await body()).includes(text), "clipboard preview");
+    if (!release) assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"));
+    if (text.startsWith("https:")) {
+      await record("clipboard-link-as-text");
+      await click("移除");
+    } else {
+      await sendSelected();
+      assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes(text));
+      await record("clipboard-text-send");
+      await finish();
+    }
+  }
+  shell("am", "start", "-n", fixtureComponent, "--ez", "clipboardImage", "true");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
+  await selectSource("粘贴剪贴板内容");
+  await photoPreview("host-test.png");
+  await record("clipboard-image-preview");
+  await click("移除");
+
+  shell("am", "start", "-n", fixtureComponent, "--ez", "seedPicker", "true");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
+  await selectSource("从文件 App 选文件");
+  await until(() => hierarchy().includes("com.google.android.documentsui"), "system document picker");
+  shell("input", "keyevent", "BACK");
+  await inputReady();
+  if (!release) assert.equal(await evaluate("document.querySelectorAll('.outbound').length"), 0);
+  await record("file-picker-canceled");
+  await selectSource("从文件 App 选文件");
+  await systemTap("snapget-picker-file.txt");
+  await appForeground();
+  await until(async () => (await body()).includes("SnapGet file picker 中文"), "document preview after picking");
+  await record("file-picker-preview");
+  await sendSelected();
+  assert.equal(readFileSync(join(directory, "uploads/snapget-picker-file.txt"), "utf8"), "SnapGet file picker 中文");
+  await record("file-picker-preview-and-send");
+  await finish();
+
+  await selectSource("从相册选照片");
+  await until(() => /photo_picker_base|PhotoPicker/.test(hierarchy()), "system photo picker");
+  shell("input", "keyevent", "BACK");
+  await inputReady();
+  await record("photo-picker-canceled");
+  await selectSource("从相册选照片");
+  const photo = await until(() => nodes(hierarchy()).find(node =>
+    node["resource-id"].endsWith(":id/icon_thumbnail")), "seeded gallery photo");
+  assert.ok(tapNode(photo));
+  const add = await until(() => nodes(hierarchy()).find(node => /^Add|^添加/.test(node.text)), "photo picker confirmation");
+  assert.ok(tapNode(add));
+  await appForeground();
+  await photoPreview();
+  await record("photo-picker-preview");
+  const previousUploads = new Set(readdirSync(join(directory, "uploads")));
+  await sendSelected();
+  const uploadedPhotos = readdirSync(join(directory, "uploads")).filter(filename => !previousUploads.has(filename));
+  assert.equal(uploadedPhotos.length, 1);
+  const selectedBytes = readFileSync(join(directory, "uploads", uploadedPhotos[0]));
+  const fixtureBytes = readFileSync(join(directory, "pixel.png"));
+  assert.equal(selectedBytes.length, fixtureBytes.length, "Pick the seeded gallery fixture");
+  assert.equal(Buffer.compare(selectedBytes, fixtureBytes), 0, "Preserve the selected photo bytes");
+  await record("photo-picker-preview-and-send");
+  await finish();
+}
+
 function shareUrl(state, kind, ports) {
   const link = new URL("https://dl.boldman.net/share");
   const details = state.links[kind];
@@ -232,8 +385,10 @@ async function releaseChecks(ports, control) {
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
   await click("重新搜索电脑");
-  await until(async () => (await body()).includes("SnapGet host test"), "release NSD");
-  await click("SnapGet cold system share 中文 移除");
+  await until(async () => {
+    const text = await body();
+    return text.includes("SnapGet host test ·") && !text.includes("正在搜索局域网中的电脑");
+  }, "settled release NSD");
   await click("SnapGet host test · 10.0.2.2、10.0.2.16");
   await click("发送到选中的电脑");
   await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "release PIN");
@@ -247,6 +402,7 @@ async function releaseChecks(ports, control) {
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
   await record("release-pin-send");
   await finish();
+  await inputChecks();
   for (const kind of ["text", "image", "mixed"]) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", shareUrl(state, kind, ports));
@@ -263,6 +419,8 @@ async function releaseChecks(ports, control) {
 
 try {
   adb("get-state");
+  if (release) assert.ok(!/\bflags=\[[^\]]*\bDEBUGGABLE\b/.test(shell("dumpsys", "package", packageName)),
+    "Install the release APK or AAB splits before running --release");
   assert.ok(shell("cmd", "wifi", "status").includes("Wifi is connected"),
     "Connect the emulator to AndroidWifi before testing DNS-SD");
   run(join(native, "gradlew"), ["-PandroidPlatform=true", ":platform:assembleDebugAndroidTest"], native);
@@ -323,6 +481,8 @@ try {
     shell("am", "start", "-n", fixtureComponent, "--ei", "images", count);
     await appForeground();
     await until(async () => (await body()).includes(`${count} 张图片`), `warm SEND images ${count}`);
+    assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Incoming images must auto-fill selected content");
+    await until(() => evaluate(`document.querySelectorAll('.outbound-files img').length === ${count} && [...document.querySelectorAll('.outbound-files img')].every(image => image.complete && image.naturalWidth > 0)`), "incoming image thumbnails");
     await click("重新搜索电脑");
     await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery after system entry");
     await evaluate("document.querySelector('input[name=payload]').click();document.querySelector('input[name=device]').click()");
@@ -335,6 +495,7 @@ try {
     await record(`trusted-send-${count}-images`);
     await finish();
   }
+  await inputChecks();
   for (const kind of ["text", "html", "link", "image", "file", "mixed", "partial"]) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     const link = shareUrl(state, kind, ports);
@@ -401,8 +562,14 @@ try {
 } catch (error) {
   console.error(error);
   try { writeFileSync(join(directory, "failure.txt"), await body()); } catch {}
+  try {
+    writeFileSync(join(directory, "failure.xml"), hierarchy());
+    shell("screencap", "-p", capturePath);
+    adb("pull", capturePath, join(directory, "failure.png"));
+  } catch {}
   process.exitCode = 1;
 } finally {
+  try { shell("am", "start", "-n", fixtureComponent, "--ez", "cleanupPicker", "true"); } catch {}
   socket?.close();
   for (const request of pending.values()) clearTimeout(request.timer);
   if (debugPort) try { adb("forward", "--remove", `tcp:${debugPort}`); } catch {}

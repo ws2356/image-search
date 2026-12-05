@@ -14,7 +14,7 @@ import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
 
 export default {
   data() {
-    return { scanning: false, native: null, latest: null };
+    return { scanning: false, native: null, latest: null, overlayOpen: false };
   },
   onLoad() {
     this.native = uni.requireNativePlugin("SnapGet-Native");
@@ -41,7 +41,7 @@ export default {
     if (this.native) this.native.unsubscribe();
   },
   onBackPress() {
-    if (!this.latest?.flow) return false;
+    if (!this.latest?.flow && !this.overlayOpen) return false;
     this.emit({ event: "back" });
     return true;
   },
@@ -55,7 +55,10 @@ export default {
         } catch {
           continue;
         }
-        if (request.method !== "scanShareLink" && this.native) {
+        if (request.method === "setOverlayOpen") {
+          this.overlayOpen = request.params.open === true;
+          this.reply(request.id, true, {});
+        } else if (request.method !== "scanShareLink" && this.native) {
           this.native.request({ method: request.method, params: request.params }, (response) => {
             this.reply(request.id, response.ok, response.ok ? response.result : response.error);
           });

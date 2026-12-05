@@ -64,6 +64,8 @@ def _payload_label(payload_class: str) -> str:
         return "shared text"
     if payload_class == "image":
         return "shared image"
+    if payload_class == "file":
+        return "shared file"
     return "shared item"
 
 
@@ -72,6 +74,8 @@ def _delivery_message(payload_class: str) -> str:
         return "Copying shared text to the clipboard."
     if payload_class == "image":
         return "Saving the shared image on this Mac."
+    if payload_class == "file":
+        return "Saving the shared file to Downloads."
     return "Delivering the shared item."
 
 
@@ -80,4 +84,6 @@ def _completion_message(payload_class: str) -> str:
         return "Shared text is ready in the clipboard."
     if payload_class == "image":
         return "Shared image was received on this Mac."
+    if payload_class == "file":
+        return "Shared file is ready in Downloads."
     return "The shared item was received successfully."

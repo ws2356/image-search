@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from instant_sharing.contracts import DownloadedImagePayload, DownloadedTextPayload, InstantShareMetadata
+from instant_sharing.contracts import DownloadedFilePayload, DownloadedImagePayload, DownloadedTextPayload, InstantShareMetadata
 from instant_sharing.delivery import InstantShareDeliveryService
 from instant_sharing.errors import InstantShareError
 from instant_sharing.contracts import PayloadClass, TargetIntent, TrustMode
@@ -42,6 +42,22 @@ def _image_metadata():
 
 
 class TestInstantShareDeliveryService(unittest.TestCase):
+    def test_failed_document_copy_does_not_publish_a_partial_file(self):
+        metadata = InstantShareMetadata(
+            payload_class=PayloadClass.FILE, target_intent=TargetIntent.CLIPBOARD_OR_FILE,
+            trust_mode=TrustMode.TRUSTED_DIRECT,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            downloads = Path(directory)
+            delivery = InstantShareDeliveryService(downloads_dir=downloads)
+            def partial_copy(source, destination):
+                Path(destination).write_bytes(b"partial bytes")
+                raise OSError("copy interrupted")
+            with patch("instant_sharing.delivery.shutil.copy2", side_effect=partial_copy):
+                with self.assertRaises(OSError):
+                    delivery.deliver(DownloadedFilePayload(metadata, "source-file", filename="document.txt"))
+            self.assertEqual(list(downloads.iterdir()), [])
+
     def test_text_delivery_writes_clipboard(self):
         clipboard = _ClipboardRecorder()
         delivery_service = InstantShareDeliveryService(clipboard_writer=clipboard)

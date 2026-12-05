@@ -10,9 +10,9 @@ Created: 2026-12-05
 | 模块 | 职责 |
 | --- | --- |
 | `security` | X25519 / HKDF-SHA256、AES-256-GCM、配对认证、Base64URL、P-256 证书与 DER 签名、TLS 公钥固定 |
-| `protocol` | HTTP 信任协商、签名 HTTPS 文本/原始图片上传、清单领取和流式下载 |
+| `protocol` | HTTP 信任协商、签名 HTTPS 文本/图片/普通文件流式上传、清单领取和流式下载 |
 | `platform` | Android Keystore 身份、原子信任存储、NSD、Content URI 暂存与会话控制 |
-| `app` | DCloud 宿主、原生插件桥接、系统分享/链接入口和逐项结果操作 |
+| `app` | DCloud 宿主、原生插件桥接、相册/文件选择器、显式剪贴板读取、系统分享/链接入口和逐项结果操作 |
 
 原生身份私钥不导出。证书保留 PC UUID OID `2.25.37020860436019521`；HTTPS 只固定当前连接的已配对对端公钥，不替换全局校验设置，也不发送 TLS 客户端证书。X25519 / HKDF 和证书编码使用固定版本的 Bouncy Castle，AES / HMAC / 签名使用系统 JCA。
 
@@ -26,7 +26,7 @@ pnpm test:native
 
 也可在本目录运行 `./gradlew :security:test :protocol:test`。首次执行需要下载固定的 Gradle / Maven 依赖。仓库根 `.venv/bin/python` 必须能够导入现有 PC 依赖；可用 `SNAPGET_PC_PYTHON` 指定其他已配置的 Python。
 
-当前共 36 项测试：21 项安全协议、7 项配对客户端、8 项传输客户端。真实 PC 模块生成固定输入向量并验证证书与签名；HTTP/TLS 测试启动未改动的 `InstantShareHTTPServer`、`InstantShareTLSServer`，使用真实注册表、路由、交付服务及 QR 领取逻辑，只替换用户身份/信任存储和系统剪贴板边界。
+当前共 37 项测试：21 项安全协议、7 项配对客户端、9 项传输客户端。真实 PC 模块生成固定输入向量并验证证书与签名；HTTP/TLS 测试启动真实 `InstantShareHTTPServer`、`InstantShareTLSServer`，使用真实注册表、路由、交付服务及 QR 领取逻辑，只替换用户身份/信任存储和系统剪贴板边界。新增普通文件测试覆盖首次协商、同批次、超额拒绝和免 PIN 空文件。
 
 覆盖首次 PIN、错误 PIN 重试、扫码 opt、免 PIN 复访、Unicode 文本、同会话多图、文本/HTML/链接领取、批量文件、错误签名身份、错误 TLS 公钥、地址回退、取消及部分文件清理。测试文件保存在 `security/build`、`protocol/build` 或系统临时目录，不写入用户 PC 信任库。
 
@@ -48,7 +48,9 @@ pnpm test:device R28M324N4HM --discovery
 
 测试脚本构建、安装测试 APK，启动隔离 PC 服务，通过 ADB reverse 转发随机端口，执行设备测试并保存日志；结束时只移除本次转发并停止本次 PC 服务。前置条件是 Java / Android SDK / ADB、已配置 PC Python，以及处于 `device` 状态的指定设备。脚本不会启动完整 SnapGet App。
 
-普通模式覆盖不可导出 Keystore 私钥、身份重建、信任持久化/删除、Content URI 内容和清理、文本优先/十项限制/不支持输入、立即取消和迟到回调，以及真实 PC PIN 重试、重入拒绝、免 PIN 复访、单项文本/HTML/链接和双文件接收。记录位于忽略的 `platform/build/device-tests/run-*`。
+普通模式覆盖不可导出 Keystore 私钥、身份重建、信任持久化/删除、Content URI 内容和清理、附件优先/十项限制/空输入、文本文件限长预览、立即取消和迟到回调，以及真实 PC PIN 重试、重入拒绝、免 PIN 复访、单项文本/HTML/链接和双文件接收。记录位于忽略的 `platform/build/device-tests/run-*`。
+
+Android 13+ 使用系统照片选择器；较旧系统使用限定图片类型的文档选择器，普通文件使用 `ACTION_OPEN_DOCUMENT`。不申请整个相册或存储的读取权限；临时 URI 授权在选择器回调后立即用于后台暂存。相册、文件、剪贴板和外部 SEND 共用 `ShareStore`；最多 10 个附件，附件优先于附带文本。图片生成最长边约 512px 的 JPEG 缩略图，文本文件预览最多读取 8 KiB；实际发送始终读取原文件。普通文件批次需要支持 `/transfer/file` 的新版电脑端，图文原端点保持兼容。
 
 `--discovery` 额外用真实 PC mDNS 实现广播临时测试服务，要求 Android NSD 在 30 秒内发现同名设备及正确端口。只有该项使用实际多播；普通模式的传输走 ADB 转发，不能证明 LAN 可达。2026-12-05 两台设备的普通模式通过；发现模式均超时，PC 日志有多播 `No route to host`，尚未通过 LAN 验收。
 

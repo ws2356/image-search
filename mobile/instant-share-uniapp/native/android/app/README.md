@@ -9,6 +9,8 @@ Created: 2026-12-05
 
 `SnapGetEntry` 接收启动、`ACTION_SEND`、`ACTION_SEND_MULTIPLE` 和精确的 `https://dl.boldman.net/share` 链接，先在后台读取临时授权的输入，再启动 DCloud。`SnapGetModule` 通过 `SnapGet-Native` 的 request / subscribe / unsubscribe 接口适配平台控制器；逐项结果操作调用 Android 剪贴板、浏览器、FileProvider 和系统分享面板。
 
+`selectContent` 提供 Android 13+ 系统照片选择器、兼容旧系统的文档选择器和用户主动触发的剪贴板读取。选择结果与外部分享统一交给平台层暂存，返回快照后在卡片中自动选中；取消选择保留原内容，原生模块销毁时结束未完成的选择回调。
+
 `assets/dcloud_uniplugins.json` 注册插件；`scripts/android.mjs` 将编译的 App 资源和官方 `dcloud_properties.xml` 放入生成 assets，生成对应 AppID 的 `dcloud_control.xml`。Gradle 读取 SDK libs、AppKey 和本机签名目录；不将密钥或 SDK 二进制加入版本控制。
 
 从 workspace 根执行 `pnpm package:android debug apk` 或 `pnpm package:android release apk`。完整配置、AVD/真机调试和 AAB 命令见 [项目 README](../../../README.md)。

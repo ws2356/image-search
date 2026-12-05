@@ -15,6 +15,7 @@ export class ApplicationController {
     discoveryError: "",
     searching: false,
     busy: false,
+    selectedPayloadId: "",
     snapshot: {
       revision: 0, hasSucceeded: false, peers: [], devices: [], inbox: [], links: [], entryError: "",
     } as ApplicationSnapshot,
@@ -74,6 +75,17 @@ export class ApplicationController {
     await this.action("send", { payloadId, device });
   }
 
+  /** System pickers and explicit clipboard reads fill the same native inbox as incoming shares. */
+  async selectContent(source: "photos" | "files" | "clipboard"): Promise<void> {
+    await this.action("selectContent", { source });
+  }
+
+  /** Allow Android Back to dismiss the page's source sheet before leaving the app. */
+  async setOverlayOpen(open: boolean): Promise<void> {
+    try { await this.bridge.request("setOverlayOpen", { open }); }
+    catch (error) { this.state.error = message(error); }
+  }
+
   async openLink(value: string): Promise<void> {
     try {
       await this.bridge.request("openLink", { url: safeExternalLink(value) });
@@ -119,7 +131,14 @@ export class ApplicationController {
   }
 
   private apply(snapshot: ApplicationSnapshot): void {
-    if (snapshot.revision >= this.state.snapshot.revision) this.state.snapshot = snapshot;
+    if (snapshot.revision < this.state.snapshot.revision) return;
+    const previousIds = new Set(this.state.snapshot.inbox.map((payload) => payload.id));
+    const newest = snapshot.inbox.filter((payload) => !previousIds.has(payload.id)).at(-1);
+    if (newest) this.state.selectedPayloadId = newest.id;
+    else if (!snapshot.inbox.some((payload) => payload.id === this.state.selectedPayloadId)) {
+      this.state.selectedPayloadId = snapshot.inbox.at(-1)?.id ?? "";
+    }
+    this.state.snapshot = snapshot;
   }
 }
 

@@ -80,7 +80,7 @@ public final class TrustSessionClient implements AutoCloseable {
     public synchronized void handshake(String payloadClass) throws IOException, GeneralSecurityException {
         requireOpen();
         if (sessionKey != null) throw new IllegalStateException("Handshake is already established");
-        if (!"text".equals(payloadClass) && !"link".equals(payloadClass) && !"image".equals(payloadClass)) {
+        if (!Arrays.asList("text", "link", "image", "file").contains(payloadClass)) {
             throw new IllegalArgumentException("Unsupported mobile payload class");
         }
         JsonObject body = new JsonObject();
@@ -91,7 +91,7 @@ public final class TrustSessionClient implements AutoCloseable {
         addresses.add("127.0.0.1");
         body.add("mobile_ip_list", addresses);
         body.addProperty("payload_class", payloadClass);
-        body.addProperty("target_intent", "image".equals(payloadClass) ? "clipboard_or_file" : "clipboard_only");
+        body.addProperty("target_intent", Arrays.asList("image", "file").contains(payloadClass) ? "clipboard_or_file" : "clipboard_only");
         body.addProperty("trust_mode", "first_share");
         IOException lastError = null;
         for (String host : hosts) {

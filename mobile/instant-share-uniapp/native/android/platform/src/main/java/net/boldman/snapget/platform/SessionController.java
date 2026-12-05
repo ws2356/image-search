@@ -99,9 +99,17 @@ public final class SessionController {
     public void unsubscribe(Consumer<JsonObject> subscriber) { subscribers.remove(subscriber); }
 
     public void accept(android.content.Intent intent) {
+        accept(intent, result -> {}, exception -> {});
+    }
+
+    /** Complete input staging on the worker before resolving the source selection request. */
+    public void accept(android.content.Intent intent, Consumer<JsonObject> success, Consumer<Exception> failure) {
         worker.execute(() -> {
-            shares.accept(intent);
-            publish();
+            try {
+                shares.accept(intent);
+                publish();
+                success.accept(snapshot());
+            } catch (Exception exception) { failure.accept(exception); }
         });
     }
 
@@ -344,15 +352,16 @@ public final class SessionController {
     private void send(Flow current) throws Exception {
         if (current.transfer == null) attachTransfer(current);
         update(current, state -> state.addProperty("phase", "sending"));
-        if ("image".equals(required(current.payload, "type"))) {
-            JsonArray images = current.payload.getAsJsonArray("images");
+        String type = required(current.payload, "type");
+        if ("image".equals(type) || "file".equals(type)) {
+            JsonArray images = current.payload.getAsJsonArray("file".equals(type) ? "files" : "images");
             for (int index = 0; index < images.size(); index++) {
                 ensureCurrent(current);
                 JsonObject image = images.get(index).getAsJsonObject();
                 final int sent = index;
                 try (FileInputStream input = new FileInputStream(shares.file(required(image, "handle")))) {
-                    JsonObject result = current.transfer.sendImage(input, image.get("sizeBytes").getAsLong(),
-                        required(image, "contentType"), asciiFilename(required(image, "filename")), images.size(),
+                    JsonObject result = current.transfer.sendFile(input, image.get("sizeBytes").getAsLong(),
+                        required(image, "contentType"), required(image, "filename"), images.size(), "image".equals(type),
                         (completed, total) -> progress(current, completed, total, state -> {
                             state.addProperty("completed", completed);
                             state.addProperty("total", total);
@@ -542,8 +551,4 @@ public final class SessionController {
         return object != null && object.has(name) && !object.get(name).isJsonNull() ? object.get(name).getAsString() : fallback;
     }
 
-    private static String asciiFilename(String name) {
-        String safe = name.replaceAll("[^\\x20-\\x7E]", "_");
-        return safe.isEmpty() ? "image" : safe;
-    }
 }

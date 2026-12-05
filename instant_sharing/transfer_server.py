@@ -14,6 +14,7 @@ from typing import Any, Callable, Mapping
 
 from instant_sharing.contracts import (
     DownloadedImagePayload,
+    DownloadedFilePayload,
     DownloadedTextPayload,
     ErrorCode,
     InstantShareMetadata,
@@ -177,4 +178,33 @@ class TransferHandler:
             state=result.state.value,
             bytes_received=bytes_received,
             output_file_path=file_path,
+        )
+
+    def receive_file(
+        self, *, session_id: str, correlation_id: str, temp_file_path: str,
+        content_type: str, filename: str | None,
+    ) -> TransferResult:
+        """Deliver a streamed ordinary file only to a session negotiated for file uploads."""
+        from pathlib import Path
+
+        session = self._receiving_session(session_id)
+        metadata = session.connection_config.metadata
+        if metadata.payload_class is not PayloadClass.FILE:
+            raise InstantShareError(
+                ErrorCode.DELIVERY_PATH_INVALID, "Session does not accept file uploads.",
+                correlation_id=correlation_id,
+            )
+        if session.image_count > 0 and session.received_count >= session.image_count:
+            raise InstantShareError(
+                ErrorCode.TRANSFER_LIMIT_EXCEEDED, "File batch is already complete.",
+                correlation_id=correlation_id,
+            )
+        payload = DownloadedFilePayload(
+            metadata=metadata, temp_file_path=temp_file_path, filename=filename, content_type=content_type,
+        )
+        result = self._delivery_service.deliver(payload)
+        return TransferResult(
+            session_id=session_id, correlation_id=correlation_id, state=result.state.value,
+            bytes_received=Path(temp_file_path).stat().st_size,
+            output_file_path=result.target_result.output_paths[0],
         )

@@ -8,6 +8,7 @@ import ssl
 import tempfile
 import threading
 from typing import Any, Callable
+from urllib.parse import unquote_plus
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -28,6 +29,7 @@ from instant_sharing.https_bootstrap import (
 from instant_sharing.contracts import (
     TRANSFER_DOWNLOAD_PATH,
     TRANSFER_IMAGE_PATH,
+    TRANSFER_FILE_PATH,
     TRANSFER_MANIFEST_PATH,
     TRANSFER_TEXT_PATH,
     ErrorCode,
@@ -149,7 +151,7 @@ def _do_transfer_text(
     return {"state": "delivered", **result.as_dict()}
 
 
-def _do_transfer_image(
+def _do_transfer_binary(
     deps: _Deps,
     *,
     session_id_header: str,
@@ -160,17 +162,19 @@ def _do_transfer_image(
     peer_device_name: str = "",
     temp_file_path: str | None = None,
     image_count: int = 0,
+    payload_class: PayloadClass = PayloadClass.IMAGE,
 ) -> dict[str, object]:
+    """Deliver signed image/file batches while retaining completed-session limits on revisit."""
     if deps.trust_session_registry is None or deps.transfer_handler is None or deps.session_registry is None:
         raise _ServiceUnavailable("Transfer service not initialized")
     trust_session = deps.trust_session_registry.get_session(session_id_header)
-    is_revisit = False
     if trust_session is None:
-        if not _try_create_revisit_session(
+        existing = deps.session_registry.get_session(session_id_header)
+        if existing is None and not _try_create_revisit_session(
             deps,
             session_id_header=session_id_header,
             correlation_id_header=correlation_id_header,
-            payload_class=PayloadClass.IMAGE,
+            payload_class=payload_class,
             target_intent=TargetIntent.CLIPBOARD_OR_FILE,
             peer_device_name=peer_device_name,
             image_count=image_count,
@@ -180,44 +184,32 @@ def _do_transfer_image(
                 message="No active session found",
                 status_code=404,
             )
-        is_revisit = True
     elif not trust_session.is_trusted:
         raise InstantShareError(
             error_code=ErrorCode.TRUST_REQUIRED,
             message="Trust handshake must be completed before transfer",
             status_code=403,
         )
-    result = deps.transfer_handler.receive_image(
+    arguments = dict(
         session_id=session_id_header,
         correlation_id=correlation_id_header,
-        body=raw_body,
         content_type=content_type,
         filename=filename,
         temp_file_path=temp_file_path,
     )
-    _logger.info("Transfer image received: session_id=%s correlation_id=%s", session_id_header, correlation_id_header)
+    if payload_class is PayloadClass.FILE:
+        result = deps.transfer_handler.receive_file(**arguments)
+    else:
+        result = deps.transfer_handler.receive_image(body=raw_body, **arguments)
+    _logger.info("Transfer %s received: session_id=%s correlation_id=%s", payload_class.value, session_id_header, correlation_id_header)
     file_path = result.output_file_path
     if deps.orchestrator is not None:
         try:
-            if not is_revisit:
-                batch_complete = deps.orchestrator.handle_transfer_received(
-                    session_id=session_id_header,
-                    correlation_id=correlation_id_header,
-                    image_count=image_count if image_count > 0 else None,
-                )
-            else:
-                # For revisit transfers, also call handle_transfer_received to
-                # increment received_count.  Pass image_count only on the first
-                # request (when session.image_count is still 0), so subsequent
-                # requests don't overwrite it.
-                first_image = image_count if image_count > 0 else None
-                batch_complete = deps.orchestrator.handle_transfer_received(
-                    session_id=session_id_header,
-                    correlation_id=correlation_id_header,
-                    image_count=first_image,
-                )
-
-            # Only deliver when batch is complete (single images always deliver)
+            batch_complete = deps.orchestrator.handle_transfer_received(
+                session_id=session_id_header,
+                correlation_id=correlation_id_header,
+                image_count=image_count if image_count > 0 else None,
+            )
             if batch_complete:
                 deps.orchestrator.handle_delivery_complete(
                     session_id=session_id_header,
@@ -404,8 +396,9 @@ def _build_tls_app(deps: _Deps) -> FastAPI:
         )
         return JSONResponse(result, status_code=200)
 
+    @app.post(TRANSFER_FILE_PATH)
     @app.post(TRANSFER_IMAGE_PATH)
-    async def transfer_image(request: Request) -> JSONResponse:
+    async def transfer_binary(request: Request) -> JSONResponse:
         deps_local: _Deps = getattr(request.app.state, "deps", None)
         if deps_local is None:
             raise _ServiceUnavailable("SnapGet service not initialized")
@@ -420,23 +413,33 @@ def _build_tls_app(deps: _Deps) -> FastAPI:
         )
         content_type = request.headers.get("Content-Type", "application/octet-stream")
         filename = request.headers.get("X-Instant-Share-Filename")
+        encoded_filename = request.headers.get("X-Instant-Share-Filename-Encoded")
+        if encoded_filename:
+            try:
+                filename = unquote_plus(encoded_filename, encoding="utf-8", errors="strict")
+            except UnicodeError as exc:
+                raise InstantShareError(ErrorCode.INVALID_REQUEST, "Invalid UTF-8 filename.", status_code=400) from exc
         correlation_id_header = request.headers.get("X-Correlation-Id", "")
-        image_count_header = request.headers.get("X-Image-Count")
-        image_count = int(image_count_header) if image_count_header else 0
+        is_file = request.url.path == TRANSFER_FILE_PATH
+        count_header = request.headers.get("X-File-Count" if is_file else "X-Image-Count")
+        try:
+            image_count = int(count_header) if count_header else (1 if is_file else 0)
+            if image_count < 0 or is_file and not 1 <= image_count <= 10:
+                raise ValueError("Invalid batch size")
+        except ValueError as exc:
+            raise InstantShareError(ErrorCode.INVALID_REQUEST, "Invalid upload batch size.", status_code=400) from exc
 
         from tempfile import NamedTemporaryFile
         tmp = NamedTemporaryFile(delete=False, suffix=".upload")
         try:
-            async for chunk in request.stream():
-                tmp.write(chunk)
-            tmp.flush()
-            temp_path = tmp.name
-        finally:
-            tmp.close()
-
-        try:
+            try:
+                async for chunk in request.stream():
+                    tmp.write(chunk)
+                tmp.flush()
+            finally:
+                tmp.close()
             result = await asyncio.to_thread(
-                _do_transfer_image,
+                _do_transfer_binary,
                 deps_local,
                 session_id_header=session_id,
                 correlation_id_header=correlation_id_header,
@@ -444,12 +447,13 @@ def _build_tls_app(deps: _Deps) -> FastAPI:
                 content_type=content_type,
                 filename=filename,
                 peer_device_name=peer_device_name,
-                temp_file_path=temp_path,
+                temp_file_path=tmp.name,
                 image_count=image_count,
+                payload_class=PayloadClass.FILE if is_file else PayloadClass.IMAGE,
             )
         finally:
             try:
-                os.unlink(temp_path)
+                os.unlink(tmp.name)
             except OSError:
                 pass
         return JSONResponse(result, status_code=200)

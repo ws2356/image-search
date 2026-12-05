@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApplicationController } from "../apps/ui/src/controller";
 import { NativeBridge } from "../apps/ui/src/native";
 import {
-  htmlPreviewDocument, isTransferActive, receiveSummary, safeExternalLink,
+  htmlPreviewDocument, isTransferActive, receiveSummary, safeExternalLink, outboundFiles, outboundFileIcon,
   type ApplicationSnapshot, type BridgeRequest, type TransferFlow,
 } from "../packages/core/src";
 
@@ -30,6 +30,38 @@ afterEach(() => {
 });
 
 describe("application snapshot ownership", () => {
+  it("auto-selects newly shared content and preserves a user's choice during discovery updates", () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const first = { id: "first", type: "text" as const, text: "first", ignored: 0 };
+    const second = { id: "second", type: "file" as const, files: [], ignored: 0 };
+    window.SnapGetEvent!({ ...empty(1), inbox: [first] });
+    expect(controller.state.selectedPayloadId).toBe("first");
+    window.SnapGetEvent!({ ...empty(2), inbox: [first, second] });
+    expect(controller.state.selectedPayloadId).toBe("second");
+    controller.state.selectedPayloadId = "first";
+    window.SnapGetEvent!({ ...empty(3), inbox: [first, second] });
+    expect(controller.state.selectedPayloadId).toBe("first");
+    window.SnapGetEvent!({ ...empty(4), inbox: [second] });
+    expect(controller.state.selectedPayloadId).toBe("second");
+    window.SnapGetEvent!(empty(5));
+    expect(controller.state.selectedPayloadId).toBe("");
+    controller.dispose();
+  });
+
+  it("keeps the current preview when a picker is canceled", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const snapshot = { ...empty(1), inbox: [{ id: "text", type: "text" as const, text: "keep", ignored: 0 }] };
+    window.SnapGetEvent!(snapshot);
+    const pending = controller.selectContent("photos");
+    expect(sent[0].method).toBe("selectContent");
+    expect(sent[0].params).toEqual({ source: "photos" });
+    window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: { ...snapshot, revision: 2 } });
+    await pending;
+    expect(controller.state.selectedPayloadId).toBe("text");
+    expect(controller.state.busy).toBe(false);
+    controller.dispose();
+  });
+
   it("does not overwrite a newer progress event with an older RPC response", async () => {
     const controller = new ApplicationController(new NativeBridge());
     const pending = controller.action("snapshot");
@@ -87,6 +119,18 @@ describe("application snapshot ownership", () => {
 });
 
 describe("result handling", () => {
+  const file = { handle: "handle", filename: "document.pdf", contentType: "application/pdf", sizeBytes: 5 };
+  it("uses the same preview list for images and ordinary files", () => {
+    expect(outboundFiles({ id: "images", type: "image", images: [file], ignored: 0 })).toEqual([file]);
+    expect(outboundFiles({ id: "files", type: "file", files: [file], ignored: 0 })).toEqual([file]);
+    expect(outboundFiles({ id: "text", type: "text", text: "hello", ignored: 0 })).toEqual([]);
+  });
+  it.each([
+    ["image/heic", "photo-o"], ["video/mp4", "video-o"], ["audio/mpeg", "music-o"],
+    ["application/zip", "bag-o"], ["text/plain", "notes-o"], ["application/pdf", "description-o"],
+  ])("provides an icon for %s when a preview is unavailable", (contentType, icon) => {
+    expect(outboundFileIcon({ ...file, filename: "document", contentType })).toBe(icon);
+  });
   it.each(["connecting", "pin", "sending", "receiving"] as const)("requires cancellation during %s", (phase) => {
     expect(isTransferActive(flow(phase))).toBe(true);
   });

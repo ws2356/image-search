@@ -5,7 +5,7 @@ Created: 2026-12-05
 -->
 # 实施记录
 
-截至 2026-12-05，Android 功能、完整离线宿主及 Vant 视觉统一已实现。已构建同签名的 debug APK、release APK 和 release AAB；安装包使用用户提供的 DCloud Android SDK 5.38。iOS 按本轮要求暂缓，未修改现有 iOS 工程，也未执行 iOS 构建或测试。
+截至 2026-12-05，Android 功能、完整离线宿主及 Vant 视觉统一已实现，并已补齐“发送到电脑”卡片内的相册、文件 App、剪贴板入口与预览。已构建同签名的 debug APK、release APK 和 release AAB；安装包使用用户提供的 DCloud Android SDK 5.38。iOS 按本轮要求暂缓，未修改现有 iOS 工程，也未执行 iOS 构建或测试。
 
 **实现完成不等于所有发布环境均已验收。** 外部 PC 的局域网多播发现尚未通过当前环境测试；站点 App Links 关联文件尚未部署成功；物理相机与商店实际分发仍需针对性复核。操作步骤见 [发布前验收](./ANDROID_ACCEPTANCE.md)。
 
@@ -38,9 +38,10 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 | --- | --- |
 | 离线容器和桥 | nvue 实时 WebView 通道、请求/响应、事件、订阅解绑、版本化快照、页面恢复、返回键与后台发现停止；完整 App 已运行 |
 | PC 兼容协议 | X25519、HKDF、AES-GCM、HMAC、Base64URL、UUID/OID 证书、DER 会话签名、固定对端公钥的 TLS；真实 PC 向量及路由测试通过 |
-| Android 平台 | 不可导出 Keystore 私钥、原子信任存储、Content URI 安全暂存、FileProvider、文本优先和十项限制；模拟器及 Android 12 真机平台测试通过 |
+| Android 平台 | 不可导出 Keystore 私钥、原子信任存储、Content URI 安全暂存、FileProvider、附件优先和十项限制；新增输入在 API 37 模拟器通过，原有平台能力另有 Android 12 真机记录 |
 | 发现 | 系统 NSD、TXT 解析、多地址、去重与 resolve、离线更新和多播锁清理；完整 App 已发现独立测试 APK 的真实系统 NSD 广播；外部 PC 多播仍待验收 |
-| 手机发送 | 系统 SEND / SEND_MULTIPLE 冷热启动；首次 PIN、错误重试、免 PIN 文本/图片、多图顺序发送、显式重发、信任删除与失效状态 |
+| 手机发送 | 卡片内选择相册照片、文件 App 文件或粘贴剪贴板；系统 SEND / SEND_MULTIPLE 冷热启动自动填入并选中；首次 PIN、错误重试、免 PIN 文本/图片/普通文件、顺序批量发送、显式重发、信任删除与失效状态 |
+| 发送预览 | 图片用独立缩略图，文本/链接直接展示，UTF-8 文本文件最多预览 8 KiB，其他文件显示类型图标；取消系统选择保留原内容，返回键先关闭来源弹窗 |
 | 手机接收 | VIEW 冷热启动、粘贴和相机扫描现有 PC 链接；文本、HTML、链接、图片、普通文件和混合清单统一卡片列表 |
 | 逐项操作 | 复制、系统打开链接、沙箱 HTML、图片 URI 预览及逐项系统分享；部分失败与重试保留已完成项，不提供批量分享 |
 | 状态与清理 | 进度、错误、取消、迟到回调隔离、完成退出、暂存文件清理；上传结果不明时不自动重试 |
@@ -51,16 +52,20 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 
 扫码和重新发现的按钮在真实设备测试中发现过未绑定控制器方法的问题，现已改为显式调用。相机权限拒绝后原 DCloud 扫码页会停留黑屏，现由容器先申请权限，拒绝时直接返回明确提示。两项修复均纳入安装包回归。
 
+普通文件发送需要同时更新本仓库 PC 端：新增 `payload_class=file` 与签名流式 `/transfer/file`，始终原子保存至 Downloads，不受图片剪贴板偏好影响；保留中文文件名，避免覆盖同名文件。既有文本、图片、配对与电脑分享领取协议继续兼容。混合附件整体作为文件批次发送，图片仍可预览；附件伴随的说明文字不另行发送，界面显示忽略数量。
+
 ## 自动化证据
 
 证据目录均位于本机被 Git 忽略的 `build/`，不提交用户文件、PC 临时身份、密钥或安装包。
 
 ### 类型、状态机与原生协议
 
-- `pnpm typecheck`、61 项 Vitest 和完整 UI / nvue 资源构建通过。覆盖链接和清单映射、会话状态、桥事件解绑与快照顺序、并发取消、入口排队、HTML/外链限制等。
-- `pnpm test:native` 的 36 项 JVM 测试通过：安全协议 21 项、配对 7 项、传输 8 项。
-- PC 端测试复用未改动的 `InstantShareHTTPServer`、`InstantShareTLSServer`、注册表、QR 领取及交付服务；仅隔离身份/信任存储与系统剪贴板等外部边界。
-- 原生测试覆盖首次/错误 PIN、扫码 opt、免 PIN、Unicode 文本、多图、各类清单及双文件下载、错误签名/公钥、地址回退、取消中断和 `.part` 清理。验证字节兼容，而非只证明两端可以解密。
+- `pnpm typecheck`、70 项 Vitest 和完整 UI / nvue 资源构建通过。覆盖链接和清单映射、会话状态、桥事件解绑与快照顺序、并发取消、入口排队、HTML/外链限制，以及新增内容自动选中、保持手动选择、取消选择和文件图标映射。
+- `pnpm test:native` 的 37 项 JVM 测试通过：安全协议 21 项、配对 7 项、传输 9 项。
+- PC 端测试复用实际 `InstantShareHTTPServer`、`InstantShareTLSServer`、注册表、QR 领取及交付服务；仅隔离身份/信任存储与系统剪贴板等外部边界。普通文件接口与文件交付扩展也由真实内部模块组合验证。
+- 原生测试覆盖首次/错误 PIN、扫码 opt、免 PIN、Unicode 文本、多图、普通文件批次、中文文件名、空文件、超量拒绝、各类清单及双文件下载、错误签名/公钥、地址回退、取消中断和 `.part` 清理。验证字节兼容，而非只证明两端可以解密。
+- PC 定向回归 `test_instant_share_{upload_endpoints,delivery,tls_server,mini_window,lifecycle_notifications}.py`：57 项及 12 个 subtest 通过，覆盖签名校验、文件批次、空文件、同名避让、路径拒绝及中断清理。另一次扩展检查中，旧 trust 测试仍有 3 个既存失败：期望六位 PIN（现为四位）、期望已迁移 HTTP 上传路径返回 503（现为 404），本轮未修改这些断言。
+- 扩展运行 `test_instant_share_{security,signature_verification,session,receiver,sender_validation,qr_trigger}.py`：49 项通过、11 项失败。失败全部来自旧 QR 测试调用已移除的 `handle_claim`，或仍发送旧 `type=image`；这些测试与 QR 处理器本轮均未修改。真实 Unix socket 生命周期测试在解除沙箱限制后通过；实际签名 TLS 领取仍由 JVM 与完整 App 回归覆盖。
 
 ### Android 平台
 
@@ -68,6 +73,7 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 | --- | --- | --- |
 | Samsung SM_G9730 / Android 12 | 平台完整普通模式通过 | `run-XexKG7` |
 | Medium_Phone_API_37.0 / API 37 | 平台完整普通模式通过 | `run-7f36Tw` |
+| Medium_Phone_API_37.0 / API 37（新增输入后） | 8 组平台检查通过，包括文档 URI、混合附件、文本预览、缩略图与原文件独立清理 | `run-3SDTz7` |
 | 真机外部 PC mDNS | 前置收发通过，发现超时 | `run-EnSZpx` |
 | 模拟器外部 PC mDNS，启用 AndroidWifi 后复测 | 前置收发通过，发现仍超时 | `run-Vb4DAk` |
 
@@ -87,6 +93,7 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 | Vant release AAB 分包 | bundletool 1.18.3 校验并按设备生成，安装 base、arm64、语言和密度分包；与 release APK 相同的 8 项回归通过 | `run-SVgf9h` |
 | Vant 虚拟相机 | 原生相机识别真实 PC 二维码，完成签名 TLS 文本领取，页面显示 `PC → Android 中文` | `virtual-camera/received.png`、`received.json` |
 | 最终产物核对 | 文件图标修正后重建 debug / release APK 与 AAB；最终 release APK 和重新生成安装的 AAB 分包均实际领取混合清单并复核截图 | `final-release-smoke/apk/`、`final-release-smoke/aab/` |
+| 内容选择 debug | 32 项通过：原有完整回归，加外部 PDF 自动填入/发送、来源弹窗与返回键、空剪贴板、文本/链接/图片粘贴、文件和照片系统选择/取消/预览/发送 | `run-Qf7hC7` |
 
 虚拟相机测试将实际 PC 协议服务返回的会话参数按现有链接格式编码为 QR，加载到 Emulator 的 `virtualscene-image wall`，调整虚拟相机物理位置后由 DCloud 原生扫描器实际解码。没有使用链接 Intent 代替解码；该项证明扫描到领取的完整链路，不代替物理镜头、对焦与真实显示屏条件验收。
 

@@ -1,6 +1,6 @@
 # SnapGet Desktop
 
-SnapGet receives text and images from mobile devices and exposes outgoing shares
+SnapGet receives text, images, and ordinary files from mobile devices and exposes outgoing shares
 through the macOS Share Extension and a QR code. The Python runtime owns trust,
 networking, session state, delivery, and native actions. Its windows use
 **pywebview + Vue 3 + Element Plus**, sharing AuSearch's exact frontend dependency
@@ -23,7 +23,7 @@ lock prevents two SnapGet receivers from competing for the extension socket.
 
 Optional flags:
 
-- `--downloads-dir PATH`: image destination; defaults to `~/Downloads`.
+- `--downloads-dir PATH`: image/file destination; defaults to `~/Downloads`.
 - `--image-delivery-mode file|clipboard`: image delivery; defaults to `file`.
 - `--force-enable`: retained for existing launch scripts; the standalone receiver
   always starts enabled.
@@ -72,6 +72,14 @@ PINs and progress arriving before page load are retained. Closing the page stops
 polling. Window teardown cancels timers, releases its Dock activation reference,
 and removes it from its factory. Dismissed session IDs have bounded retention to
 avoid reopening a window on subsequent progress events.
+
+Android's in-app content picker and external shares can upload ordinary files to
+the signed TLS endpoint `/api/instant-share/v1/transfer/file`. File sessions use
+`payload_class=file`, `target_intent=clipboard_or_file`, and `X-File-Count` (1–10).
+The raw body streams to temporary storage before an atomic move into Downloads;
+documents always save as files even when image delivery uses the clipboard.
+Existing text/image endpoints and iOS clients retain their behavior. Update the
+desktop receiver together with the Android app to enable ordinary file uploads.
 
 The page can only read its own display state, copy its received text, reveal its
 received file, cancel its share, or dismiss itself. Shared text and filenames use

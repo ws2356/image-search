@@ -11,6 +11,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
 import android.text.Html;
 import androidx.core.content.FileProvider;
 import com.alibaba.fastjson.JSON;
@@ -26,8 +28,10 @@ import net.boldman.snapget.protocol.ProtocolException;
 
 /** Keys and filesystem paths never cross this adapter into the DOM page. */
 public final class SnapGetModule extends UniModule {
+    private static final int CONTENT_REQUEST = 4821;
     private Consumer<JsonObject> subscription;
     private SessionController controller;
+    private UniJSCallback pickerCallback;
 
     @UniJSMethod(uiThread = false)
     public void subscribe(UniJSCallback callback) {
@@ -56,6 +60,12 @@ public final class SnapGetModule extends UniModule {
                 status.addProperty("platform", "android");
                 status.addProperty("message", "Android 原生能力已连接。");
                 success(callback, status);
+            } else if ("selectContent".equals(method)) {
+                Activity activity = (Activity) mUniSDKInstance.getContext();
+                activity.runOnUiThread(() -> {
+                    try { selectContent(activity, SessionController.required(params, "source"), callback); }
+                    catch (Exception exception) { callback.invoke(error(exception)); }
+                });
             } else if ("openLink".equals(method) || "copyItem".equals(method) ||
                 "shareItem".equals(method) || "previewItem".equals(method)) {
                 Activity activity = (Activity) mUniSDKInstance.getContext();
@@ -70,6 +80,56 @@ public final class SnapGetModule extends UniModule {
         } catch (Exception exception) {
             callback.invoke(error(exception));
         }
+    }
+
+    private void selectContent(Activity activity, String source, UniJSCallback callback) {
+        if (pickerCallback != null) throw new IllegalStateException("请先完成当前内容选择。");
+        if ("clipboard".equals(source)) {
+            ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) throw new IllegalArgumentException("剪贴板为空，请先复制内容。");
+            Intent input = new Intent(Intent.ACTION_SEND);
+            input.setClipData(clip);
+            CharSequence text = clip.getItemAt(0).getText();
+            if (text != null) input.putExtra(Intent.EXTRA_TEXT, text);
+            controller.accept(input, result -> success(callback, result), exception -> callback.invoke(error(exception)));
+            return;
+        }
+        if (!"photos".equals(source) && !"files".equals(source)) throw new IllegalArgumentException("未知内容来源。");
+        Intent picker;
+        if ("photos".equals(source) && Build.VERSION.SDK_INT >= 33) {
+            picker = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+            picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(10, MediaStore.getPickImagesMaxLimit()));
+        } else {
+            picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("photos".equals(source) ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        activity.startActivityForResult(picker, CONTENT_REQUEST);
+        pickerCallback = callback;
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != CONTENT_REQUEST || pickerCallback == null) return;
+        UniJSCallback callback = pickerCallback;
+        pickerCallback = null;
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            success(callback, controller.snapshot());
+            return;
+        }
+        Intent input = new Intent(data).setAction(Intent.ACTION_SEND);
+        controller.accept(input, result -> success(callback, result), exception -> callback.invoke(error(exception)));
+    }
+
+    @Override
+    public void onActivityDestroy() {
+        if (pickerCallback != null) {
+            pickerCallback.invoke(error(new IllegalStateException("内容选择已结束，请重试。")));
+            pickerCallback = null;
+        }
+        releaseSubscription();
+        super.onActivityDestroy();
     }
 
     private JsonObject resultAction(Activity activity, String method, JsonObject params) throws Exception {

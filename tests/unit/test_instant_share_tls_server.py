@@ -21,18 +21,25 @@ from cryptography.x509.oid import NameOID
 import datetime
 import ipaddress
 import uuid
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from instant_sharing.contracts import (
     TRANSFER_DOWNLOAD_PATH,
     TRANSFER_IMAGE_PATH,
+    TRANSFER_FILE_PATH,
     TRANSFER_MANIFEST_PATH,
     TRANSFER_TEXT_PATH,
 )
 from instant_sharing.https_bootstrap import _Deps
 from instant_sharing.https_tls_server import _build_tls_app
 from instant_sharing.trust_server import TrustSessionRegistry
+from instant_sharing.delivery import InstantShareDeliveryService
+from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
+from instant_sharing.session import InstantShareSessionRegistry
+from instant_sharing.transfer_server import TransferHandler
 
 
 class _FakeResult:
@@ -150,6 +157,52 @@ class TestTLSServerSignatureAuth(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 401)
         self.assertEqual(resp.json()["error_code"], "SESSION_SIGNATURE_INVALID")
+
+    def test_transfer_file_requires_a_valid_signature(self) -> None:
+        app = _build_tls_app(self.deps)
+        with TestClient(app) as client, self._patch_cert():
+            missing = client.post(TRANSFER_FILE_PATH, content=b"file")
+            invalid = client.post(TRANSFER_FILE_PATH, content=b"file", headers=self._headers(signature="invalid"))
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(invalid.status_code, 401)
+
+    def test_streamed_file_batch_is_saved_even_when_images_use_clipboard(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            registry = InstantShareSessionRegistry()
+            delivery = InstantShareDeliveryService(image_delivery_mode="clipboard", downloads_dir=Path(directory))
+            deps = _Deps(
+                trust_session_registry=TrustSessionRegistry(), session_registry=registry,
+                transfer_handler=TransferHandler(session_registry=registry, delivery_service=delivery),
+                orchestrator=InstantShareReceiverOrchestrator(session_registry=registry, delivery_service=delivery),
+            )
+            with TestClient(_build_tls_app(deps)) as client, self._patch_cert():
+                headers = {**self._headers(), "X-File-Count": "2", "X-Instant-Share-Filename": "document.txt"}
+                for content in (b"original document", b""):
+                    response = client.post(TRANSFER_FILE_PATH, content=content, headers=headers)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertTrue(response.json()["accepted"])
+                excess = client.post(TRANSFER_FILE_PATH, content=b"excess", headers=headers)
+                self.assertEqual(excess.json()["error_code"], "TRANSFER_LIMIT_EXCEEDED")
+                self.assertEqual((Path(directory) / "document.txt").read_bytes(), b"original document")
+                self.assertEqual((Path(directory) / "document-2.txt").read_bytes(), b"")
+
+    def test_file_upload_rejects_path_traversal_and_invalid_batch_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            registry = InstantShareSessionRegistry()
+            delivery = InstantShareDeliveryService(downloads_dir=Path(directory))
+            deps = _Deps(
+                trust_session_registry=TrustSessionRegistry(), session_registry=registry,
+                transfer_handler=TransferHandler(session_registry=registry, delivery_service=delivery),
+                orchestrator=InstantShareReceiverOrchestrator(session_registry=registry, delivery_service=delivery),
+            )
+            with TestClient(_build_tls_app(deps)) as client, self._patch_cert():
+                invalid = client.post(TRANSFER_FILE_PATH, content=b"document",
+                    headers={**self._headers(), "X-File-Count": "invalid"})
+                self.assertEqual(invalid.status_code, 400)
+                traversal = client.post(TRANSFER_FILE_PATH, content=b"document",
+                    headers={**self._headers(), "X-Instant-Share-Filename": "../escape.txt"})
+                self.assertEqual(traversal.json()["error_code"], "DELIVERY_PATH_INVALID")
+                self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_transfer_manifest_requires_signature(self) -> None:
         app = _build_tls_app(self.deps)

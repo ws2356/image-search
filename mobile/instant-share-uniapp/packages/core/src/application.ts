@@ -19,12 +19,39 @@ export interface DiscoveredDevice {
   version: string;
 }
 
+export interface OutboundFile {
+  handle: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  previewUrl?: string;
+  previewText?: string;
+}
+
 export interface OutboundPayload {
   id: string;
-  type: "text" | "link" | "image";
+  type: "text" | "link" | "image" | "file";
   text?: string;
-  images?: { handle: string; filename: string; contentType: string; sizeBytes: number }[];
+  images?: OutboundFile[];
+  files?: OutboundFile[];
   ignored: number;
+}
+
+/** Present both image batches and document batches through the same preview list. */
+export function outboundFiles(payload: OutboundPayload): OutboundFile[] {
+  return payload.files ?? payload.images ?? [];
+}
+
+/** Fall back to a type icon when content cannot be previewed locally. */
+export function outboundFileIcon(file: OutboundFile): string {
+  const mime = file.contentType.toLowerCase();
+  if (mime.startsWith("image/")) return "photo-o";
+  if (mime.startsWith("video/")) return "video-o";
+  if (mime.startsWith("audio/")) return "music-o";
+  if (mime === "application/pdf" || /\.pdf$/i.test(file.filename)) return "description-o";
+  if (/zip|compressed|archive|tar|rar|7z/.test(mime) || /\.(zip|7z|rar|tar|gz)$/i.test(file.filename)) return "bag-o";
+  if (/text|json|xml|document|sheet|presentation/.test(mime)) return "notes-o";
+  return "other-pay";
 }
 
 export type FlowPhase = "connecting" | "pin" | "sending" | "receiving" | "completed" | "partial" | "failed" | "canceled";

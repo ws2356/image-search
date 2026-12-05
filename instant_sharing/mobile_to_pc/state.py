@@ -50,6 +50,8 @@ def _phase_message(phase: MiniWindowPhase, device_name: str, payload_label: str,
         return f"Verify this PIN matches the one on your iPhone:\n{pin_code}"
     if phase == MiniWindowPhase.TRANSFERRING:
         if image_count > 1:
+            if payload_label == "shared file":
+                return f"Receiving file {received_count} of {image_count}..."
             return f"Receiving image {received_count} of {image_count}..."
         return f"Receiving {payload_label} from iPhone..."
     if phase == MiniWindowPhase.DELIVERING:
@@ -96,4 +98,6 @@ def _payload_label(payload_class: str) -> str:
         return "shared text"
     if payload_class == "image":
         return "shared image"
+    if payload_class == "file":
+        return "shared file"
     return "shared item"

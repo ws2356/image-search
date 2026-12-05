@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 from typing import Protocol
 
@@ -8,6 +10,7 @@ from instant_sharing.contracts import (
     DeliveryResult,
     DeliveryTargetResult,
     DownloadedImagePayload,
+    DownloadedFilePayload,
     DownloadedTextPayload,
     ErrorCode,
     PayloadClass,
@@ -37,10 +40,32 @@ class InstantShareDeliveryService:
         self._image_delivery_mode = image_delivery_mode
         self._downloads_dir = downloads_dir
 
-    def deliver(self, payload: DownloadedTextPayload | DownloadedImagePayload) -> DeliveryResult:
+    def deliver(self, payload: DownloadedTextPayload | DownloadedImagePayload | DownloadedFilePayload) -> DeliveryResult:
         if isinstance(payload, DownloadedTextPayload):
             return self.deliver_text(payload)
+        if isinstance(payload, DownloadedFilePayload):
+            return self.deliver_file(payload)
         return self.deliver_image(payload)
+
+    def deliver_file(self, payload: DownloadedFilePayload) -> DeliveryResult:
+        """Save ordinary uploads to Downloads independently of the image clipboard preference."""
+        if payload.metadata.payload_class is not PayloadClass.FILE:
+            raise InstantShareError(ErrorCode.TARGET_INTENT_INVALID_FOR_PAYLOAD, "Expected a file upload.")
+        downloads_dir = self._default_downloads_dir().resolve()
+        downloads_dir.mkdir(parents=True, exist_ok=True)
+        filename = self._safe_filename(payload.filename or "instant-share-file.bin")
+        output_path = self._resolve_output_path(downloads_dir=downloads_dir, filename=filename)
+        with NamedTemporaryFile(dir=downloads_dir, prefix=".snapget-", delete=False) as temporary:
+            staged = Path(temporary.name)
+        try:
+            shutil.copy2(payload.temp_file_path, staged)
+            staged.replace(output_path)
+        finally:
+            staged.unlink(missing_ok=True)
+        return DeliveryResult(
+            state=SessionState.DONE,
+            target_result=DeliveryTargetResult(files_written_count=1, output_paths=(output_path.as_posix(),)),
+        )
 
     def deliver_text(self, payload: DownloadedTextPayload) -> DeliveryResult:
         if self._clipboard_writer is None:
@@ -83,7 +108,6 @@ class InstantShareDeliveryService:
         filename = self._resolve_filename(payload)
         output_path = self._resolve_output_path(downloads_dir=downloads_dir, filename=filename)
         if payload.temp_file_path:
-            import shutil
             shutil.copy2(payload.temp_file_path, output_path)
         else:
             output_path.write_bytes(payload.image_bytes)
@@ -104,6 +128,9 @@ class InstantShareDeliveryService:
             filename = payload.filename.strip()
         else:
             filename = f"instant-share-image{self._infer_extension(payload.content_type)}"
+        return self._safe_filename(filename)
+
+    def _safe_filename(self, filename: str) -> str:
         if Path(filename).is_absolute() or ".." in Path(filename).parts:
             raise InstantShareError(
                 ErrorCode.DELIVERY_PATH_INVALID,
@@ -137,7 +164,7 @@ class InstantShareDeliveryService:
 
     @staticmethod
     def _sanitize_filename(filename: str) -> str:
-        sanitized = re.sub(r"[^A-Za-z0-9._-]+", "-", filename).strip("-.")
+        sanitized = re.sub(r"[^\w.-]+", "-", filename).strip("-.")
         if not sanitized:
             return "instant-share-image.bin"
         return sanitized

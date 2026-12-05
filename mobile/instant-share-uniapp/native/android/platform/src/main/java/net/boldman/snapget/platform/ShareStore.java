@@ -9,6 +9,8 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import androidx.core.content.FileProvider;
@@ -20,6 +22,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,41 +83,45 @@ public final class ShareStore {
                     if (uri != null && !uris.contains(uri)) uris.add(uri);
                 }
             }
+            if (intent.getData() != null && !uris.contains(intent.getData())) uris.add(intent.getData());
             CharSequence sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             String text = sharedText == null ? "" : sharedText.toString();
             if (text.length() > 1024 * 1024) throw new IllegalArgumentException("分享文本过大。");
             JsonObject payload = new JsonObject();
             payload.addProperty("id", UUID.randomUUID().toString());
-            JsonArray images = new JsonArray();
+            JsonArray files = new JsonArray();
             int ignored = 0;
-            if (!text.trim().isEmpty()) {
+            if (uris.isEmpty() && !text.trim().isEmpty()) {
                 payload.addProperty("type", text.matches("(?s)^https?://\\S+$") ? "link" : "text");
                 payload.addProperty("text", text);
-                ignored = uris.size();
             } else {
                 int considered = 0;
+                boolean allImages = true;
                 for (Uri uri : uris) {
                     if (++considered > 10) { ignored++; continue; }
                     if (!"content".equals(uri.getScheme())) { ignored++; continue; }
                     String mime = context.getContentResolver().getType(uri);
-                    if (mime == null || !mime.startsWith("image/")) { ignored++; continue; }
-                    String name = "image";
+                    if (mime == null) mime = "application/octet-stream";
+                    String name = mime.startsWith("image/") ? "image" : "file";
                     try (Cursor cursor = context.getContentResolver().query(uri,
                         new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
                         if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
                     }
-                    JsonObject image = stage(uri, name, mime);
-                    stagedHandles.add(image.get("handle").getAsString());
-                    images.add(image);
+                    JsonObject file = stage(uri, name, mime);
+                    stagedHandles.add(file.get("handle").getAsString());
+                    files.add(file);
+                    allImages &= mime.startsWith("image/");
                 }
-                payload.addProperty("type", "image");
-                payload.add("images", images);
-                if (images.isEmpty()) throw new IllegalArgumentException("仅支持文本、链接和图片；本次没有可发送的内容。");
+                payload.addProperty("type", allImages ? "image" : "file");
+                payload.add(allImages ? "images" : "files", files);
+                if (!text.trim().isEmpty()) ignored++;
+                if (files.isEmpty()) throw new IllegalArgumentException("没有可发送的内容，请选择照片、文件或复制文本后重试。");
             }
             payload.addProperty("ignored", ignored);
             synchronized (this) {
                 if (inbox.size() >= 10) throw new IllegalStateException("待发送分享过多，请先处理现有分享。");
                 inbox.put(payload.get("id").getAsString(), payload);
+                entryError = "";
             }
         } catch (Exception exception) {
             stagedHandles.forEach(this::remove);
@@ -143,9 +151,10 @@ public final class ShareStore {
 
     public synchronized void dismiss(String id) {
         JsonObject payload = inbox.remove(id);
-        if (payload != null && payload.has("images")) {
-            for (JsonElement image : payload.getAsJsonArray("images")) {
-                remove(image.getAsJsonObject().get("handle").getAsString());
+        if (payload != null) {
+            JsonArray files = payload.has("files") ? payload.getAsJsonArray("files") : payload.getAsJsonArray("images");
+            if (files != null) for (JsonElement file : files) {
+                remove(file.getAsJsonObject().get("handle").getAsString());
             }
         }
     }
@@ -177,6 +186,7 @@ public final class ShareStore {
         File file = handles.remove(handle);
         if (file == null) return;
         file.delete();
+        new File(file.getPath() + ".preview.jpg").delete();
         new File(file.getPath() + ".part").delete();
         file.getParentFile().delete();
     }
@@ -202,7 +212,7 @@ public final class ShareStore {
         boolean success = false;
         try (InputStream input = context.getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(destination)) {
-            if (input == null) throw new IllegalStateException("读取分享图片失败。");
+            if (input == null) throw new IllegalStateException("读取分享文件失败。");
             byte[] buffer = new byte[64 * 1024];
             int count;
             while ((count = input.read(buffer)) != -1) {
@@ -220,7 +230,40 @@ public final class ShareStore {
         image.addProperty("filename", destination.getName());
         image.addProperty("contentType", mime);
         image.addProperty("sizeBytes", destination.length());
+        addPreview(image, destination, mime);
         return image;
+    }
+
+    private void addPreview(JsonObject metadata, File file, String mime) {
+        try {
+            if (mime.startsWith("image/")) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file.getPath(), options);
+                if (options.outWidth <= 0 || options.outHeight <= 0) return;
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 512) options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                Bitmap bitmap = BitmapFactory.decodeFile(file.getPath(), options);
+                if (bitmap == null) return;
+                File preview = new File(file.getPath() + ".preview.jpg");
+                try (FileOutputStream output = new FileOutputStream(preview)) {
+                    if (bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) {
+                        metadata.addProperty("previewUrl", FileProvider.getUriForFile(context,
+                            context.getPackageName() + ".files", preview).toString());
+                    }
+                } finally { bitmap.recycle(); }
+            } else if ("text/plain".equals(mime) || "text/uri-list".equals(mime) || "application/json".equals(mime)) {
+                byte[] bytes = new byte[8192];
+                int count;
+                try (FileInputStream input = new FileInputStream(file)) { count = input.read(bytes); }
+                if (count > 0) {
+                    String preview = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
+                        .decode(ByteBuffer.wrap(bytes, 0, count)).toString();
+                    metadata.addProperty("previewText", preview + (file.length() > count ? "\n…" : ""));
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private synchronized void pruneExpired() {

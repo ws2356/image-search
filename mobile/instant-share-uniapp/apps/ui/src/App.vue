@@ -4,10 +4,11 @@ Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { Button as VanButton, Field as VanField, Icon as VanIcon, Loading as VanLoading,
-  NoticeBar as VanNoticeBar, Progress as VanProgress, Tag as VanTag, showConfirmDialog, showToast } from "vant";
-import { htmlPreviewDocument, isTransferActive, receiveSummary, type ReceivedItem } from "@snapget/core";
+  NoticeBar as VanNoticeBar, Progress as VanProgress, Tag as VanTag, ActionSheet as VanActionSheet,
+  showConfirmDialog, showToast } from "vant";
+import { htmlPreviewDocument, isTransferActive, receiveSummary, outboundFiles, outboundFileIcon, type ReceivedItem } from "@snapget/core";
 import { NativeBridge } from "./native";
 import { ApplicationController } from "./controller";
 
@@ -17,17 +18,23 @@ const flow = computed(() => state.snapshot.flow);
 const summary = computed(() => receiveSummary(flow.value?.items ?? []));
 const pin = ref("");
 const linkInput = ref("");
-const selectedPayload = ref("");
 const selectedDevice = ref("");
+const sourcePickerOpen = ref(false);
+const sources = [
+  { name: "从相册选照片", source: "photos" as const },
+  { name: "从文件 App 选文件", source: "files" as const },
+  { name: "粘贴剪贴板内容", source: "clipboard" as const },
+];
 const previews = ref<Record<number, string>>({});
 const dialogOpen = ref(false);
 const phases = { connecting: "正在连接电脑", pin: "验证电脑", sending: "正在发送", receiving: "正在接收", completed: "分享完成", partial: "部分内容接收失败", failed: "分享失败", canceled: "分享已取消" };
 const statuses = { pending: "等待接收", downloading: "接收中", completed: "已完成", failed: "失败", canceled: "已取消" };
-const payload = computed(() => state.snapshot.inbox.find((item) => item.id === selectedPayload.value));
+const payload = computed(() => state.snapshot.inbox.find((item) => item.id === state.selectedPayloadId));
 const active = computed(() => isTransferActive(flow.value));
 const flowIcons: Record<string, string> = { completed: "passed", partial: "warning-o", failed: "close", canceled: "revoke" };
 const flowIcon = computed(() => flowIcons[flow.value?.phase ?? ""] ?? "exchange");
 const percent = (completed: number, total: number) => total > 0 ? Math.min(100, Math.round(completed / total * 100)) : 0;
+watch(sourcePickerOpen, (open) => { void controller.setOverlayOpen(open); });
 
 async function refresh() {
   await controller.connect();
@@ -36,6 +43,10 @@ async function refresh() {
 async function send() {
   const device = state.snapshot.devices.find((item) => item.id === selectedDevice.value);
   if (payload.value && device) await controller.send(payload.value.id, device);
+}
+async function selectContent(action: typeof sources[number]) {
+  sourcePickerOpen.value = false;
+  await controller.selectContent(action.source);
 }
 async function cancel() {
   const current = flow.value;
@@ -79,6 +90,7 @@ function size(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 }
 controller.onBack = () => {
+  if (sourcePickerOpen.value) { sourcePickerOpen.value = false; return; }
   if (dialogOpen.value) return;
   if (active.value) void cancel();
   else if (flow.value) void finish();
@@ -124,7 +136,7 @@ onUnmounted(() => {
         <VanButton block type="primary" :loading="state.busy" :disabled="!/^\d{4}$/.test(pin)" native-type="submit">确认并发送</VanButton>
       </form>
       <div v-if="flow.mode === 'send' && flow.phase === 'sending'" class="card">
-        <p v-if="flow.itemCount">已发送 {{ flow.sentItems ?? 0 }} / {{ flow.itemCount }} 张图片</p>
+        <p v-if="flow.itemCount">已发送 {{ flow.sentItems ?? 0 }} / {{ flow.itemCount }} 项</p>
         <VanProgress v-if="flow.total > 0" :percentage="percent(flow.completed, flow.total)" :show-pivot="false" aria-label="发送进度" />
         <p v-if="flow.total > 0" class="muted">{{ size(flow.completed) }} / {{ size(flow.total) }}</p>
       </div>
@@ -173,7 +185,7 @@ onUnmounted(() => {
         <h2>开始使用</h2>
         <p>在电脑安装并打开 SnapGet，将手机和电脑连接到同一 Wi-Fi。</p>
         <div class="welcome-step"><VanIcon name="scan" aria-hidden="true" /><p>电脑发到手机：扫描电脑上的分享二维码。</p></div>
-        <div class="welcome-step"><VanIcon name="share-o" aria-hidden="true" /><p>手机发到电脑：在相册或其他应用中选择内容，通过系统分享选择 SnapGet。</p></div>
+        <div class="welcome-step"><VanIcon name="share-o" aria-hidden="true" /><p>手机发到电脑：选择照片、文件或粘贴内容，也可以从其他应用分享给 SnapGet。</p></div>
       </section>
       <section class="card" aria-label="接收电脑分享">
         <h2>接收电脑分享</h2><p class="muted">扫描电脑二维码，即可领取内容。</p>
@@ -191,14 +203,26 @@ onUnmounted(() => {
         </article>
       </section>
       <section class="card" aria-label="发送到电脑">
-        <h2>发送到电脑</h2>
-        <p v-if="!state.snapshot.inbox.length" class="muted">从相册、浏览器或其他应用的系统分享菜单选择 SnapGet。支持文本、链接和最多 10 张图片。</p>
-        <label v-for="entry in state.snapshot.inbox" :key="entry.id" class="choice" :class="{ selected: selectedPayload === entry.id }">
-          <input v-model="selectedPayload" type="radio" name="payload" :value="entry.id">
-          <span>{{ entry.type === "image" ? `${entry.images?.length ?? 0} 张图片` : entry.text }}</span>
-          <VanButton size="small" plain @click.prevent="controller.action('dismiss', { id: entry.id })">移除</VanButton>
-          <span v-if="entry.ignored" class="ignored">按文本、链接、图片的优先规则，另有 {{ entry.ignored }} 项不会发送。</span>
-        </label>
+        <div class="send-heading"><h2>发送到电脑</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy" @click="sourcePickerOpen = true">选择内容</VanButton></div>
+        <p v-if="!state.snapshot.inbox.length" class="muted">选择照片、文件或粘贴剪贴板内容，预览后选择电脑发送。也支持其他应用的系统分享。</p>
+        <article v-for="entry in state.snapshot.inbox" :key="entry.id" class="outbound" :class="{ selected: state.selectedPayloadId === entry.id }">
+          <div class="outbound-heading">
+            <label><input v-model="state.selectedPayloadId" type="radio" name="payload" :value="entry.id">
+              <span>{{ entry.type === "image" ? `${outboundFiles(entry).length} 张图片` : entry.type === "file" ? `${outboundFiles(entry).length} 个文件` : entry.type === "link" ? "链接" : "文本" }}</span>
+            </label>
+            <VanButton size="small" plain :disabled="state.busy" @click="controller.action('dismiss', { id: entry.id })">移除</VanButton>
+          </div>
+          <p v-if="entry.text" class="content outbound-text" :class="{ mono: entry.type === 'link' }">{{ entry.text }}</p>
+          <ul v-if="outboundFiles(entry).length" class="outbound-files">
+            <li v-for="file in outboundFiles(entry)" :key="file.handle">
+              <img v-if="file.previewUrl" :src="file.previewUrl" :alt="file.filename" loading="lazy">
+              <span v-else class="file-icon" aria-hidden="true"><VanIcon :name="outboundFileIcon(file)" /></span>
+              <div class="item-title"><h3>{{ file.filename }}</h3><p class="muted">{{ size(file.sizeBytes) }}</p></div>
+              <p v-if="file.previewText" class="content outbound-text">{{ file.previewText }}</p>
+            </li>
+          </ul>
+          <p v-if="entry.ignored" class="ignored">本次另有 {{ entry.ignored }} 项未加入发送内容（附件优先，每次最多 10 项）。</p>
+        </article>
         <div class="search-heading"><h3>附近的电脑</h3><VanButton size="small" plain icon="replay" :disabled="!state.available" @click="controller.discover()">重新搜索电脑</VanButton></div>
         <div v-if="state.searching" class="empty-state" role="status"><VanLoading size="24" /><p>正在搜索局域网中的电脑…</p></div>
         <div v-else-if="!state.snapshot.devices.length" class="empty-state"><VanIcon name="desktop-o" size="36" aria-hidden="true" /><p>尚未发现电脑。请确认 SnapGet 已打开，且两台设备在同一局域网。</p></div>
@@ -221,5 +245,6 @@ onUnmounted(() => {
       </section>
       <footer><VanIcon name="shield-o" aria-hidden="true" /> 内容通过局域网直接传输，无需账号。</footer>
     </template>
+    <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="选择发送内容" cancel-text="取消" close-on-click-action safe-area-inset-bottom @select="selectContent" />
   </main>
 </template>
