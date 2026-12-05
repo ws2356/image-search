@@ -7,17 +7,17 @@ Created: 2026-12-05
 
 用户已于 2026-12-05 授权继续完成项目，iOS 暂不实施。按计划先完成 Android 功能与验收，再做 Vant 与视觉统一；按相对独立任务分别提交。
 
-**当前结论：Android 平台、协议、功能页面和宿主接入代码已落地；JVM、资源构建及两台设备的平台测试通过，但 Android 完整应用验收尚未完成。** 当前缺少匹配的 DCloud 离线 SDK，无法编译/安装完整宿主；真实 LAN 发现测试也未通过。Vant 保持验收后启动的门槛，未将平台测试 APK 当作正式 App。
+**当前结论：Android 完整 debug / release APK 已构建并校验签名；完整 debug App 的实时桥、PIN、文本/单图/多图发送及各类型接收已经通过模拟器验证。** 用户提供的 DCloud 5.38 SDK 已接入，资源编译器统一为 5.38。外部 LAN 多播、真实相机和站点关联仍需单独验证；Vant 尚未开始。
 
 ## 环境核查
 
 - 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
-- Android 真机 `SM_G9730`（Android 12，ADB `R28M324N4HM`）及模拟器 `Medium_Phone_API_37.0`（ADB `emulator-5554`）均已安装并运行平台测试 APK。完整 SnapGet APK 尚未生成。
+- Android 真机 `SM_G9730`（Android 12，ADB `R28M324N4HM`）及模拟器 `Medium_Phone_API_37.0`（ADB `emulator-5554`）均已运行平台测试 APK；模拟器现已安装完整 SnapGet debug APK。
 - iOS 工具链、代码、构建和测试均按用户要求暂缓。
 - 用户已创建 DCloud 应用，AppID `__UNI__9EE898B`、Android 包名 `net.boldman.snapget` 已配置到 `apps/mobile/src/manifest.json`；诊断直接读取该文件，拒绝与环境变量中旧 AppID 冲突的配置。
-- 用户提供的 Android 离线 AppKey 已写入被 Git 忽略、权限为 `600` 的 `.env.local`；`doctor` 会在不回显密钥的前提下读取该配置。离线 SDK 尚未配置。
+- 用户提供的 Android 离线 AppKey 和 SDK 路径已写入被 Git 忽略、权限为 `600` 的 `.env.local`；`doctor` 不回显密钥。
 - 已通过 `pnpm android:signing create` 生成本机专用 APK 签名库，别名 `snapget`；SHA1 为 `4C:39:7C:83:5B:46:FC:9A:3F:01:CA:E6:37:87:64:FA:8B:44:DF:73`，可填写到 DCloud 申请离线 AppKey。签名库、密码及导出证书位于被忽略的 `native/android/signing.local/`，应备份后持续复用；宿主 Gradle 已为 debug / release 配置同一签名，实际 APK 签名仍待构建验证。
-- 尚未配置本项目 DCloud 离线 SDK；这是当前本地离线打包路线的缺项，不是资源构建或所有打包路线的共同前置条件。AppID / AppKey 用于 DCloud 工具链与 SDK 配置，不是 PC 业务传输 API 凭据。
+- 离线 SDK 为用户提供的 `Android-SDK@5.38.82692_20261125`；全部四项 DCloud npm 直接依赖统一固定为 `3.0.0-alpha-5030820261124002`，构建报告 `5.38 (vue3)`。宿主使用官方 `simpleDemo/libs`，保留 SDK 自带 FileProvider 的路径声明，避免覆盖其内部文件能力。AppID / AppKey 不是 PC 业务传输 API 凭据。
 
 ## 任务与验证
 
@@ -78,7 +78,7 @@ mDNS 测试实际调用 PC `InstantShareMDNSAdvertiser`。PC 日志显示多播 
 
 ## 当前阻塞与后续验收
 
-1. **提供匹配的 DCloud Android 离线 SDK**：官方当前下载入口为百度网盘，本机尚无解压 SDK。将目录写入 `.env.local` 的 `DCLOUD_ANDROID_SDK`，必要时设置 `DCLOUD_ANDROID_LIBS` 与 `DCLOUD_PROPERTIES_XML`。`pnpm android:prepare` 当前正确返回缺 SDK 错误。
+1. **SDK 阻塞已解除**：用户已提供 5.38 SDK，debug / release APK 构建成功且签名 SHA1 与登记值一致；已重新通过类型检查、61 项 Vitest 与 5.38 资源构建。
 2. **先验证宿主闭环**：执行 `pnpm package:android debug apk` 和 `pnpm debug:android --serial DEVICE`，核对 AppKey / 签名、插件加载、实时请求/事件、页面重建、返回键、后台/恢复以及相机拒绝/允许。
 3. **恢复 LAN 发现与直连测试**：在允许多播的同一局域网重跑 `test:device --discovery`，再通过发现结果完成真实 LAN PIN 配对和双向传输，确认设备名称、端口与地址回退。
 4. **完整 App 功能验收**：相册/浏览器冷启动与前台分享文本、链接、单图/多图；扫描实际 PC 二维码领取文本/HTML/链接/图片/普通文件/多项；检查单项仍在同一卡片列表，逐项复制/打开/预览/分享，错误/过期/取消、断网、部分成功和权限拒绝。

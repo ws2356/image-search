@@ -4,14 +4,14 @@
   "version": "0.1.0",
   "scripts": { "build": "uni build -p app" },
   "dependencies": {
-    "@dcloudio/uni-app": "3.0.0-alpha-5020720260921001",
-    "@dcloudio/uni-app-plus": "3.0.0-alpha-5020720260921001",
-    "@dcloudio/uni-components": "3.0.0-alpha-5020720260921001",
+    "@dcloudio/uni-app": "3.0.0-alpha-5030820261124002",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-5030820261124002",
+    "@dcloudio/uni-components": "3.0.0-alpha-5030820261124002",
     "@snapget/core": "workspace:*",
     "vue": "3.4.21"
   },
   "devDependencies": {
-    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5020720260921001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5030820261124002",
     "vite": "5.2.8"
   }
 }

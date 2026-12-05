@@ -48,9 +48,5 @@ Created: 2026-12-05
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
         </provider>
-        <provider android:name="io.dcloud.common.util.DCloud_FileProvider" android:authorities="${applicationId}.dc.fileprovider"
-            android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
-        </provider>
     </application>
 </manifest>
