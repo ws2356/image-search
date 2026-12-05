@@ -10,11 +10,12 @@ Created: 2026-12-05
 ## 环境核查
 
 - 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
+- 当前插入的 Android 真机已由 ADB 识别为 `SM_G9730` 且状态为 `device`；尚无 APK 可供安装或运行。
 - 当前只有 Xcode Command Line Tools，没有可用的完整 Xcode；iOS 工具链、构建和测试已排到 Vant 之后，不阻塞当前 Android 开发。
 - 用户已创建 DCloud 应用，AppID `__UNI__9EE898B`、Android 包名 `net.boldman.snapget` 已配置到 `apps/mobile/src/manifest.json`；诊断直接读取该文件，拒绝与环境变量中旧 AppID 冲突的配置。
 - 用户提供的 Android 离线 AppKey 已写入被 Git 忽略、权限为 `600` 的 `.env.local`；`doctor` 会在不回显密钥的前提下读取该配置。离线 SDK 尚未配置。
 - 已通过 `pnpm android:signing create` 生成本机专用 APK 签名库，别名 `snapget`；SHA1 为 `4C:39:7C:83:5B:46:FC:9A:3F:01:CA:E6:37:87:64:FA:8B:44:DF:73`，可填写到 DCloud 申请离线 AppKey。签名库、密码及导出证书位于被忽略的 `native/android/signing.local/`，应备份后持续复用；尚未配置到原生 APK 构建。
-- 尚未配置本项目 DCloud 离线 SDK 和离线 AppKey；这些是当前本地离线打包路线的缺项，不是资源构建或所有打包路线的共同前置条件。AppID / AppKey 用于 DCloud 工具链与 SDK 配置，不是 PC 业务传输 API 凭据。
+- 尚未配置本项目 DCloud 离线 SDK；这是当前本地离线打包路线的缺项，不是资源构建或所有打包路线的共同前置条件。AppID / AppKey 用于 DCloud 工具链与 SDK 配置，不是 PC 业务传输 API 凭据。
 
 ## 任务与验证
 
