@@ -5,12 +5,12 @@ Created: 2026-12-05
 -->
 # 实施记录
 
-用户已于 2026-12-05 授权开始实施；按相对独立任务分别提交。当前执行功能优先方案，Vant 仍在最后阶段。
+用户已于 2026-12-05 授权开始实施；按相对独立任务分别提交。同日最新调整：Android 功能与验收 → Vant 与视觉统一 → iOS 原生接入、构建与测试。
 
 ## 环境核查
 
 - 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
-- 当前只有 Xcode Command Line Tools，没有可用的完整 Xcode，iOS 构建尚不可执行。
+- 当前只有 Xcode Command Line Tools，没有可用的完整 Xcode；iOS 工具链、构建和测试已排到 Vant 之后，不阻塞当前 Android 开发。
 - 尚未找到已配置的本项目 DCloud 离线 SDK、App ID / AppKey 或发行签名材料。原生构建需要真实配置，不伪造凭据或把编译资源标为安装包。
 
 ## 任务与验证
@@ -26,9 +26,9 @@ Created: 2026-12-05
 | 原生证书身份格式与 TLS 固定公钥 | 已实现 UUID 扩展、DER 会话签名、单连接 TLS 公钥校验 | 合计 21 项 JVM 测试通过；包含真实 PC 验签、真实本地 HTTPS 成功及错误公钥失败；Keystore 与 App 装载待验证 |
 | 原生 HTTP 配对客户端 | 已实现真实握手、PIN 请求、PIN / opt 确认及错误码保留 | 合计 28 项 JVM 测试通过；含现有 PC HTTP 服务集成、真实网络等待取消；App UI 和局域网设备联调待 SDK |
 | Android 原生能力与系统入口 | 待实施 | 待原生构建和模拟器联调 |
-| iOS 能力与扩展集成 | 待实施 | 当前缺完整 Xcode |
-| 双端功能验收 | 待实施 | 不以浏览器预览代替 |
-| Vant 与视觉统一 | 最后阶段，未开始 | 功能验收后再实施 |
+| Android 功能验收 | 待实施 | 不以浏览器预览代替 |
+| Vant 与视觉统一 | Android 功能验收后，未开始 | 完成 Android 安装包回归后再进入 iOS 阶段 |
+| iOS 能力、扩展、构建与测试 | Vant 之后，未开始 | 届时配置完整 Xcode 并验证主应用和扩展 |
 
 ## 资源工程验证
 

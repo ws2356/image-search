@@ -10,10 +10,10 @@ Created: 2026-12-04
 
 ## 1. 技术路线
 
-采用 **uni-app（Vue 3 / TypeScript）App 外壳 + 本地 Vue 3 页面 + 原生插件**。先用最少样式完成 Android / iOS 功能及 PC 兼容验证，最后接入 Vant 4 并完成视觉统一。
+采用 **uni-app（Vue 3 / TypeScript）App 外壳 + 本地 Vue 3 页面 + 原生插件**。按 2026-12-05 最新调整，先用最少样式完成 Android 功能及 PC 兼容验证，再接入 Vant 4 并完成视觉统一，之后实施 iOS 原生接入、构建和测试。
 
 - 功能阶段使用本地 Vue 3 页面的基础 HTML 控件，只编写保障可读、可点击和基本布局所需的少量共享样式；暂不安装 Vant、不还原截图、不建设完整主题体系。
-- Vant 官方 FAQ 明确表示未针对 uni-app 适配，不保证各组件可用。因此从功能阶段起即使用标准 DOM 的本地 WebView 承载页面，最后在同一页面工程中接入 Vant，不假设直接导入 uni-app App 页面就能兼容。
+- Vant 官方 FAQ 明确表示未针对 uni-app 适配，不保证各组件可用。因此从功能阶段起即使用标准 DOM 的本地 WebView 承载页面，Android 功能验收后在同一页面工程中接入 Vant，不假设直接导入 uni-app App 页面就能兼容。
 - uni-app 负责 App 生命周期、WebView 容器、链接入口、权限协调和原生插件调用；本地 Vue 页面负责主应用展示与交互，最终使用 Vant 统一组件和样式。
 - 页面资源随安装包离线内置，不依赖远端网站；浏览器开发模式可验证 UI，不能代替原生联调。
 - 原生模块负责 mDNS、设备身份、安全存储、加密、固定对端公钥的 HTTPS、流式文件 I/O 和系统分享。
@@ -28,9 +28,9 @@ Created: 2026-12-04
 
 ```text
 apps/mobile/          uni-app 外壳、入口、权限和 WebView 生命周期
-apps/ui/              标准 Vue 3 功能页面与最小共享样式，最后接入 Vant
+apps/ui/              标准 Vue 3 功能页面与最小共享样式，Android 功能验收后接入 Vant
 packages/core/        领域模型、收发状态机、协议契约及依赖接口
-packages/theme/       最后阶段建立：唯一设计 token 源、CSS 变量及 Vant 映射
+packages/theme/       Vant 阶段建立：唯一设计 token 源、CSS 变量及 Vant 映射
 uni_modules/          原生能力插件及 Kotlin / Swift 实现
 native/               Android / iOS 打包工程、平台分享入口
 scripts/              环境检查、调试、构建、打包脚本
@@ -48,13 +48,13 @@ tests/                协议兼容和状态机测试
 ## 3. 页面与系统入口
 
 - 主应用：首次引导、信任设备管理、扫码、领取/连接中、统一接收卡片列表、错误页。单项和多项共用接收页；单项仅显示一张对应类型的卡片，不创建单项专属全屏详情页。
-- 发送流程：系统分享进入、载荷摘要与设备选择、PIN、传输、完成/失败；功能阶段即覆盖空态、搜索态、选中态及所有错误和取消操作，视觉还原留到最后。
+- 发送流程：系统分享进入、载荷摘要与设备选择、PIN、传输、完成/失败；功能阶段即覆盖空态、搜索态、选中态及所有错误和取消操作，视觉还原留到 Vant 阶段。
 - 功能阶段使用文本、输入框、按钮、简单列表和进度数值；PIN 使用普通输入框，操作使用直接可见的按钮和系统提示。样式仅覆盖基本间距、换行、可用的点击区域及安全区；采用系统字体，不实现自定义键盘、动画、装饰性阴影或截图级排版。
 - 接收结果从功能阶段起即使用统一卡片列表，卡片只需最简分组和边框；单项、多项与逐项操作的行为要求不延后，不设置批量分享按钮。
-- 最后阶段再按实际需要接入 Vant 的 Button、Cell、SwipeCell、Popup、PasswordInput、NumberKeyboard、Loading、Progress、Dialog、Toast 等组件，替换基础控件并统一映射主题变量；不提前仿制这些组件。
-- 最后阶段建立设计 token，基于现有浅色设计统一主色和层级，覆盖 DM Sans、等宽字体、中文回退、卡片与操作栏；字体资源随包提供。
+- Vant 阶段再按实际需要接入 Button、Cell、SwipeCell、Popup、PasswordInput、NumberKeyboard、Loading、Progress、Dialog、Toast 等组件，替换基础控件并统一映射主题变量；不提前仿制这些组件。
+- Vant 阶段建立设计 token，基于现有浅色设计统一主色和层级，覆盖 DM Sans、等宽字体、中文回退、卡片与操作栏；字体资源随包提供。
 - Android 原生分享入口处理 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`、Content URI 读取授权和安全暂存；接收结果通过 FileProvider 与系统分享面板输出。
-- iOS 主应用先复用同一套最简 Vue 功能页面，最后统一接入 Vant；系统 Share Extension 是独立原生 target，优先复用现有 `ISFromMobile` / Common 模块及扩展流程，不能假设 uni-app 主应用页面可直接成为系统扩展。
+- iOS 在 Vant 阶段完成后复用同一套 Vue / Vant 页面，再接入平台能力、构建和测试；系统 Share Extension 是独立原生 target，优先复用现有 `ISFromMobile` / Common 模块及扩展流程，不能假设 uni-app 主应用页面可直接成为系统扩展。
 - 冷启动与前台链接进入都解析现有分享链接。Android App Links / iOS Universal Links 的包名、签名和站点关联配置在发布前验证，不改变现有 PC 二维码格式。
 
 ## 4. 协议与原生能力
@@ -77,13 +77,13 @@ tests/                协议兼容和状态机测试
 
 | 脚本 | 用途 |
 | --- | --- |
-| `doctor.sh` | 检查 Node/pnpm、HBuilderX CLI、Java、Android SDK/ADB、Emulator、可用 AVD、原生 SDK 配置；iOS 检查 Xcode |
+| `doctor.sh` | 默认只检查当前 Android 路线的环境；iOS 阶段再显式检查 Xcode，缺少 iOS 工具链不阻塞 Android |
 | `dev.sh` | 启动本地 Vue UI 开发环境；功能阶段不依赖 Vant |
 | `debug-android.sh` | 优先选择或启动 Android AVD，等待设备可用；构建/连接包含原生插件的调试基座，运行 App 并输出日志；支持指定 AVD 或 ADB 设备及真机 |
-| `build.sh` | 构建本地 Vue UI 资源与 uni-app App 资源，校验资源路径和插件配置；最后阶段纳入 Vant 与主题资源 |
+| `build.sh` | 构建本地 Vue UI 资源与 uni-app App 资源，校验资源路径和插件配置；Vant 阶段纳入组件与主题资源 |
 | `package-android.sh` | 调用配置好的原生发行构建，产出 APK / AAB；区分 debug / release 并验证签名配置 |
-| `debug-ios.sh` | 启动配置好的 iOS 调试工程/基座 |
-| `package-ios.sh` | 原生工程归档及导出 IPA，包含 Share Extension，检查签名与 entitlements |
+| `debug-ios.sh` | Vant 之后的 iOS 阶段提供：启动配置好的 iOS 调试工程/基座 |
+| `package-ios.sh` | Vant 之后的 iOS 阶段提供：原生工程归档及导出 IPA，包含 Share Extension，检查签名与 entitlements |
 
 Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建优先走本地 SDK / Gradle 工程；第一阶段核实所选插件在该路径可用。HBuilderX、DCloud SDK、签名材料和产物目录通过参数/环境变量配置，不能在脚本里写死本机路径，也不上传密钥。打包脚本不自动提交应用商店。
 
@@ -91,11 +91,11 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 
 1. **兼容性闭环**：初始化最小 workspace、WebView、基础 Vue 页面与插件，不接入 Vant 或完整主题包。使用简单按钮、输入框和状态文本，优先在 Android 模拟器验证实时桥接、发现现有 PC、PIN 配对、签名及 TLS 传输，并验证本地 APK 构建。先排查模拟器限制并尝试适用工具，仍无法完成的项目交由人工测试；若技术路线本身不成立，先反馈具体障碍再调整。
 2. **Android 功能**：使用基础控件和最少样式，完成双向分享、系统入口、统一接收列表、信任管理、取消与清理；补齐打包和调试脚本，验证 release APK 安装运行。
-3. **iOS 功能**：复用最简功能页面，接入 iOS 原生能力、分享扩展、链接及权限；验证同一 PC 的双向传输和原生打包。
-4. **功能验收**：在未引入 Vant 的版本上执行下列核心检查，补齐协议和状态机测试、README、锁文件及签名配置检查；记录模拟器、真机和人工测试结果，明确尚未完成的验证。功能阻塞先解决，视觉效果不作为这一阶段的验收条件。
-5. **最后接入 Vant 与视觉统一**：核心功能验收通过后，再安装 Vant、建立 `packages/theme`、映射主题变量和内置字体，按截图逐页替换基础控件并调整样式。沿用已验证的业务状态机、原生能力和桥接契约；完成后回归关键收发流程、系统入口、取消和错误处理，在 Android / iOS 安装包中检查交互与布局，并更新最终构建及验证记录。
+3. **Android 功能验收**：在未引入 Vant 的 Android 版本上执行下列核心检查，补齐协议和状态机测试、README、锁文件及签名配置检查；记录模拟器、真机和人工测试结果，明确尚未完成的验证。功能阻塞先解决，视觉效果不作为这一阶段的验收条件。
+4. **Vant 与视觉统一**：Android 核心功能验收通过后，再安装 Vant、建立 `packages/theme`、映射主题变量和内置字体，按截图逐页替换基础控件并调整样式。沿用已验证的业务状态机、原生能力和桥接契约；完成后在 Android 安装包中回归关键收发流程、系统入口、取消、错误处理及交互布局，更新构建及验证记录。
+5. **iOS 接入、构建与测试**：Vant 阶段完成后复用 Vue / Vant 页面，接入 iOS 原生能力、分享扩展、链接及权限，补齐调试和打包脚本；验证同一 PC 的双向传输、主应用与独立扩展、签名归档及安装包中的交互布局。iOS 工具链配置、构建与测试均放在此阶段，不作为前面阶段的前置条件。
 
-阶段 1～4 的交付标准是功能完整且可以操作；允许视觉朴素，但不省略进度、错误、重试、取消、权限处理或单项 / 多项接收语义。Vant 组件选型、品牌视觉、字体和完整主题集中到阶段 5。
+阶段 1～3 的交付标准是 Android 功能完整且可以操作；允许视觉朴素，但不省略进度、错误、重试、取消、权限处理或单项 / 多项接收语义。Vant 组件选型、品牌视觉、字体和完整主题集中到阶段 4；iOS 接入、构建与测试集中到阶段 5。
 
 核心检查：
 
@@ -104,10 +104,10 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 - 校验证书 UUID/OID、签名 DER/Base64URL、信封与 `pairing_auth`；测试错误对端公钥被拒绝。
 - 覆盖多地址、二维码过期/取消、断网、部分失败、权限拒绝、取消后的迟到回调、冷热启动入口与临时文件清理。
 - 纯逻辑使用 Vitest；协议兼容使用真实 PC Python 模块和固定测试向量；网络、系统时钟等外部边界才替换测试依赖。
-- Android 优先用模拟器验证系统分享、返回键、安全区及 release APK 安装运行；受设备或系统限制的项目补充真机/人工测试；iOS 验证主应用和独立扩展，不能以网页预览代替。
+- Android 优先用模拟器验证系统分享、返回键、安全区及 release APK 安装运行；受设备或系统限制的项目补充真机/人工测试；阶段 5 再验证 iOS 主应用和独立扩展，不能以网页预览代替。
 - 分别用单个文本、链接、图片、普通文件和混合多项清单进入接收流程，确认全部留在同一卡片列表页面，且每项独立操作。
 
-已确认按先功能、后 Vant 的顺序实施；采用同一内置 WebView 承载最简页面和最终 Vant 页面，手机发送类型沿用现有 PC 能力，iOS 保留独立原生分享扩展。原生插件和打包路径仍需在阶段 1 以实际构建验证。
+已确认按 Android 功能与验收 → Vant → iOS 接入、构建与测试的顺序实施；采用同一内置 WebView 承载最简页面和最终 Vant 页面，手机发送类型沿用现有 PC 能力，iOS 保留独立原生分享扩展。Android 原生插件和打包路径仍需在阶段 1 以实际构建验证。
 
 ## 7. 模拟器优先的调试与自动化
 
@@ -119,7 +119,7 @@ Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建�
 
 | 候选工具 | 用途 | 使用条件 |
 | --- | --- | --- |
-| Mobile MCP（`mobile-next/mobile-mcp`） | 模拟器截图、界面树、点击/输入/滑动、启动 App 和链接 | 需要运行中的模拟器及 ADB；先验证基础 WebView 控件，最后回归 Vant 控件的可识别性 |
+| Mobile MCP（`mobile-next/mobile-mcp`） | 模拟器截图、界面树、点击/输入/滑动、启动 App 和链接 | 需要运行中的模拟器及 ADB；先验证基础 WebView 控件，Vant 阶段回归组件的可识别性 |
 | Maestro（`mobile-dev-inc/Maestro`） | 将已跑通的关键路径固化为可重复的界面测试；可选 MCP 操作 | 验证当前 Java/CLI 版本及混合页面支持；按需引入 |
 | Peekaboo（`openclaw/Peekaboo`） | 获取 SnapGet PC 弹窗截图、检查可访问性、点击和输入 | macOS 需要相应屏幕录制、辅助功能及输入权限；验证 pywebview 控件可识别性 |
 

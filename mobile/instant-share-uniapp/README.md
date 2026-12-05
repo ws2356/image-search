@@ -5,7 +5,7 @@ Created: 2026-12-05
 -->
 # SnapGet uni-app
 
-uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue 页面 + 原生能力。先完成 App 功能与 PC 兼容验收，最后接入 Vant；当前不安装 Vant 或建立主题包。
+uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue 页面 + 原生能力。实施顺序为 Android 功能与 PC 兼容验收 → Vant 与视觉统一 → iOS 原生接入、构建与测试；当前使用最少样式，不安装 Vant 或建立主题包。
 
 ## 开发
 
@@ -41,7 +41,7 @@ uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite
 
 Android 需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud App ID / AppKey。通过环境变量配置 `ANDROID_HOME`、`DCLOUD_ANDROID_SDK`、`DCLOUD_APP_ID`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI`；不把签名材料或机器路径提交到仓库。
 
-iOS 需要完整 Xcode、对应 DCloud SDK 和签名配置；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
+iOS 工具链配置、原生接入、构建和测试统一安排在 Vant 之后，届时配置完整 Xcode、对应 DCloud SDK 和签名；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
 
 ## 文档
 
