@@ -5,6 +5,20 @@
 set -uo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mode="${1:-android-offline}"
+local_config="$project_dir/.env.local"
+if [[ -f "$local_config" ]]; then
+  while IFS='=' read -r config_name config_value; do
+    config_value="${config_value%$'\r'}"
+    case "$config_name" in
+      DCLOUD_APP_KEY|DCLOUD_ANDROID_SDK|HBUILDERX_CLI|ANDROID_HOME)
+        if [[ -z "${!config_name:-}" ]]; then
+          printf -v "$config_name" '%s' "$config_value"
+          export "$config_name"
+        fi
+        ;;
+    esac
+  done < "$local_config"
+fi
 case "$mode" in
   resources|android-offline|android-cloud) ;;
   *)

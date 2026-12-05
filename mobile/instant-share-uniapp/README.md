@@ -42,7 +42,7 @@ uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite
 
 `pnpm run doctor` 默认检查当前选定的 Android 本地离线打包路线。`pnpm run doctor resources` 只检查 Node/pnpm，不要求 DCloud 配置或原生工具链；`pnpm run doctor android-cloud` 检查云打包相关配置，不要求本地离线 SDK / AppKey。所有模式都暂时跳过 iOS；诊断通过只表示所列前置条件存在，不代表原生插件或打包已验证。
 
-Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。AppID `__UNI__9EE898B` 和 Android 包名 `net.boldman.snapget` 已写入 `apps/mobile/src/manifest.json`，作为项目标识的唯一来源；不需要重复设置 `DCLOUD_APP_ID`，若已有此环境变量则必须一致。其他本机配置使用 `ANDROID_HOME`、`DCLOUD_ANDROID_SDK`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI`；诊断目前只检查配置存在，原生工程接入时还需将 manifest 中的标识同步到原生工程，并验证包名、签名与 AppKey 匹配。不把签名材料或机器路径提交到仓库。
+Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。AppID `__UNI__9EE898B` 和 Android 包名 `net.boldman.snapget` 已写入 `apps/mobile/src/manifest.json`，作为项目标识的唯一来源；不需要重复设置 `DCLOUD_APP_ID`，若已有此环境变量则必须一致。本机私密配置可写入被 Git 忽略且权限限为当前用户的 `.env.local`，`doctor` 会读取 `DCLOUD_ANDROID_SDK`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI` 和 `ANDROID_HOME`；也可通过环境变量覆盖。原生工程接入时还需将 manifest 中的标识同步到原生工程，并验证包名、签名与 AppKey 匹配。不把签名材料或机器路径提交到仓库。
 
 AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置在原生 SDK 中，要求 AppID、包名和签名证书 SHA1 与申请信息一致。它们用于 DCloud 工具链和 SDK 配置，不是 SnapGet 传输 API 的凭据；业务仍通过局域网直连 PC。申请标识/密钥或使用云打包涉及 DCloud 平台，但不能因此推断文件传输经过 DCloud，也不能据此承诺整个 SDK 完全没有联网行为。普通资源构建和现有 JVM 协议测试不需要离线 AppKey。
 
@@ -65,7 +65,7 @@ pnpm android:signing info
 
 签名库、公开证书和随机密码文件保存在已忽略的 `native/android/signing.local/`，目录权限为 `700`，文件为 `600`；密码不打印、不放进命令行参数或 manifest。可通过 `SNAPGET_ANDROID_SIGNING_DIR` 指定已有父目录下的其他本机存储位置。妥善备份整个目录，后续构建继续使用同一签名身份。
 
-按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程接入时需要显式为两种构建配置这一签名，不能直接使用 Android 默认 debug 签名；当前脚本只准备签名材料，还未接入 APK 构建。申请后的 AppKey 通过本机 `DCLOUD_APP_KEY` 配置，不提交到仓库。
+按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程接入时需要显式为两种构建配置这一签名，不能直接使用 Android 默认 debug 签名；当前脚本只准备签名材料，还未接入 APK 构建。申请后的 AppKey 通过本机 `.env.local` 中的 `DCLOUD_APP_KEY` 配置，不提交到仓库。
 
 ## 文档
 
