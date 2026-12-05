@@ -7,17 +7,18 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
-def get_lan_ip_addresses() -> list[str]:
+def get_lan_ip_addresses(*, include_loopback_fallback: bool = True) -> list[str]:
+    """Return active LAN IPv4 addresses, optionally falling back to loopback."""
     addrs: list[str] = []
     try:
         for lan_ip in _get_lan_ips():
             if _is_lan_address(lan_ip):
-                _logger.info("LAN IP address discovered: %s", lan_ip)
+                _logger.debug("LAN IP address discovered: %s", lan_ip)
                 addrs.append(lan_ip)
     except Exception as exc:
         _logger.warning("Failed to discover LAN IP addresses: %s", exc)
     
-    if not addrs:
+    if not addrs and include_loopback_fallback:
         _logger.info("No LAN IP addresses discovered, falling back to loopback")
         addrs = ["127.0.0.1"]
     return sorted(set(addrs))
@@ -34,8 +35,12 @@ def _is_lan_address(ip: str) -> bool:
 
 def _get_lan_ips() -> list[str]:
     result = []
+    interface_stats = psutil.net_if_stats()
 
-    for _, addrs in psutil.net_if_addrs().items():
+    for interface_name, addrs in psutil.net_if_addrs().items():
+        stats = interface_stats.get(interface_name)
+        if stats is None or not stats.isup:
+            continue
         for addr in addrs:
             if addr.family != socket.AF_INET:
                 continue

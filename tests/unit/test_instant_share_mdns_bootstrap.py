@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import threading
+import plistlib
+import socket
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
+from dt_image_search.tools.dts_event_bus import EventBus
+from dt_image_search.tools.dts_network_monitor import NetworkMonitor
+from instant_sharing.lan_discovery import get_lan_ip_addresses
 from instant_sharing.mdns import (
     INSTANT_SHARE_MDNS_SERVICE_TYPE,
     BootstrapRequest,
@@ -229,9 +236,8 @@ class TestInstantShareMDNSAdvertiser:
         assert advertiser.is_running is False
         assert advertiser.last_error is None
 
-    @patch("instant_sharing.mdns._local_ip_addresses", return_value=["192.168.1.1"])
     @patch("instant_sharing.mdns.Zeroconf")
-    def test_start_stop(self, mock_zeroconf_cls, mock_local_ips) -> None:
+    def test_start_stop(self, mock_zeroconf_cls) -> None:
         mock_zc = Mock()
         mock_zeroconf_cls.return_value = mock_zc
 
@@ -244,6 +250,7 @@ class TestInstantShareMDNSAdvertiser:
             desktop_name="Test",
             port=9527,
             tls_port=9528,
+            address_provider=lambda: ["192.168.1.1"],
         )
         started = advertiser.start()
         assert started
@@ -253,9 +260,368 @@ class TestInstantShareMDNSAdvertiser:
         mock_zc.close.assert_called_once()
 
 
+class _Network:
+    def __init__(self):
+        self.addresses = ["192.168.50.17"]
+        self.now = 0.0
+        self.condition = threading.Condition()
+        self.scans = 0
+        self.registration_failures = 0
+        self.construction_failures = 0
+        self.close_failures = 0
+        self.address_failure = False
+        self.attempts = []
+        self.published = []
+        self.closed = []
+        self.live = set()
+        self.max_live = 0
+        self.registration_entered = threading.Event()
+        self.registration_release = threading.Event()
+        self.registration_release.set()
+
+    def read_addresses(self):
+        with self.condition:
+            self.scans += 1
+            self.condition.notify_all()
+            if self.address_failure:
+                raise OSError("Interface enumeration failed")
+            return list(self.addresses)
+
+    def connect(self, *, interfaces, ip_version):
+        with self.condition:
+            if self.construction_failures:
+                self.construction_failures -= 1
+                raise OSError("Interface disappeared before bind")
+            connection = _Connection(self, interfaces)
+            self.live.add(connection)
+            self.max_live = max(self.max_live, len(self.live))
+            self.condition.notify_all()
+            return connection
+
+    def wait_for(self, predicate):
+        with self.condition:
+            assert self.condition.wait_for(predicate, timeout=3), "mDNS did not reach the expected state"
+
+
+class _Connection:
+    def __init__(self, network, interfaces):
+        self.network = network
+        self.interfaces = interfaces
+
+    def register_service(self, info, **kwargs):
+        network = self.network
+        with network.condition:
+            network.attempts.append(info)
+            network.registration_entered.set()
+            network.condition.notify_all()
+        if not network.registration_release.wait(timeout=3):
+            raise TimeoutError("Test did not release registration")
+        with network.condition:
+            if network.registration_failures:
+                network.registration_failures -= 1
+                raise OSError("Network unavailable during registration")
+            network.published.append(info)
+            network.condition.notify_all()
+
+    def close(self):
+        with self.network.condition:
+            if self.network.close_failures:
+                self.network.close_failures -= 1
+                raise OSError("Multicast shutdown temporarily failed")
+            self.network.closed.append(self)
+            self.network.live.remove(self)
+            self.network.condition.notify_all()
+
+
+@pytest.fixture
+def recovering_advertiser():
+    network = _Network()
+    service = InstantShareBleService(
+        device_name_provider=lambda: DeviceNameAdvertisement("My Mac", "dev-1"),
+        bootstrap_handler=lambda _: None,
+    )
+    advertiser = InstantShareMDNSAdvertiser(
+        ble_service=service,
+        desktop_name="My Mac",
+        port=50399,
+        tls_port=50406,
+        address_provider=network.read_addresses,
+        poll_interval_seconds=0.01,
+        refresh_interval_seconds=60,
+        clock=lambda: network.now,
+    )
+    with patch("instant_sharing.mdns.Zeroconf", side_effect=network.connect):
+        try:
+            yield advertiser, network
+        finally:
+            network.registration_release.set()
+            advertiser.stop()
+    assert not advertiser.is_running
+    assert not network.live
+
+
+class TestMDNSNetworkRecovery:
+    def test_advertises_ios_contract_with_matching_addresses_and_interfaces(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        network.addresses = ["192.168.50.17", "10.0.0.2", "192.168.50.17"]
+
+        assert advertiser.start()
+
+        info = network.published[-1]
+        assert info.type == "_instantshare._tcp.local."
+        assert info.properties == {
+            b"ver": b"1",
+            b"device_name": b"My Mac",
+            b"ip": b"10.0.0.2,192.168.50.17",
+            b"port": b"50399",
+            b"tls_port": b"50406",
+        }
+        assert info.parsed_addresses() == ["10.0.0.2", "192.168.50.17"]
+        assert next(iter(network.live)).interfaces == info.parsed_addresses()
+
+    def test_start_offline_recovers_without_a_network_notification(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        network.addresses = []
+
+        assert not advertiser.start()
+        assert advertiser.is_running
+        assert not advertiser.is_advertising
+        assert not network.live
+        assert not network.published
+
+        network.addresses = ["192.168.50.17"]
+        network.wait_for(lambda: advertiser.is_advertising)
+        assert network.published[-1].properties[b"ip"] == b"192.168.50.17"
+
+    @pytest.mark.parametrize("restored_ip", ["192.168.50.17", "10.0.0.8"])
+    def test_disconnect_then_reconnect_with_same_or_different_ip(self, recovering_advertiser, restored_ip):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+        previous = next(iter(network.live))
+
+        network.addresses = []
+        network.wait_for(lambda: not advertiser.is_advertising and not network.live)
+        assert previous in network.closed
+        assert len(network.published) == 1
+
+        network.addresses = [restored_ip]
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert network.published[-1].properties[b"ip"] == restored_ip.encode()
+        assert network.max_live == 1
+
+    def test_switch_network_without_offline_notification(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+        previous = next(iter(network.live))
+
+        network.addresses = ["10.0.0.8"]
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert network.published[-1].properties[b"ip"] == b"10.0.0.8"
+        assert previous in network.closed
+
+    @pytest.mark.parametrize("failure", ["construction_failures", "registration_failures"])
+    def test_network_failure_retries_without_further_notifications(self, recovering_advertiser, failure):
+        advertiser, network = recovering_advertiser
+        setattr(network, failure, 1)
+
+        advertiser.start(timeout_seconds=0)
+
+        network.wait_for(lambda: advertiser.is_advertising)
+        assert advertiser.last_error is None
+        assert len(network.published) == 1
+        assert len(network.live) == 1
+        if failure == "registration_failures":
+            assert len(network.attempts) == 2
+            assert len(network.closed) == 1
+
+    def test_address_read_failure_withdraws_then_recovers(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+
+        network.address_failure = True
+        network.wait_for(lambda: advertiser.last_error is not None and not network.live)
+        assert not advertiser.is_advertising
+        assert advertiser.is_running
+
+        network.address_failure = False
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert advertiser.last_error is None
+
+    def test_native_notification_refreshes_sockets_even_when_ip_is_unchanged(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+        previous = next(iter(network.live))
+
+        advertiser.request_refresh()
+
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert previous in network.closed
+        assert network.published[0].properties == network.published[-1].properties
+        assert network.max_live == 1
+
+    def test_failed_cleanup_is_retried_before_opening_new_sockets(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+        previous = next(iter(network.live))
+        network.close_failures = 1
+
+        advertiser.request_refresh()
+
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert previous in network.closed
+        assert network.max_live == 1
+        assert advertiser.last_error is None
+
+    def test_periodic_refresh_recovers_same_ip_when_notifications_are_missed(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        assert advertiser.start()
+        previous = next(iter(network.live))
+
+        network.now = 61
+        network.wait_for(lambda: len(network.published) == 2 and advertiser.is_advertising)
+        assert previous in network.closed
+
+        scans_after_refresh = network.scans
+        network.wait_for(lambda: network.scans >= scans_after_refresh + 3)
+        assert len(network.published) == 2
+
+    def test_notification_burst_during_registration_converges_on_latest_network(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        network.registration_release.clear()
+        advertiser.start(timeout_seconds=0)
+        assert network.registration_entered.wait(timeout=1)
+        assert not advertiser.is_advertising
+
+        network.addresses = ["10.0.0.8"]
+        for notification in range(20):
+            advertiser.request_refresh()
+        network.registration_release.set()
+
+        network.wait_for(
+            lambda: advertiser.is_advertising and len(network.published) >= 2
+            and network.published[-1].properties[b"ip"] == b"10.0.0.8"
+        )
+        assert network.max_live == 1
+        assert all(info.properties[b"ip"] for info in network.published)
+
+    def test_stop_during_registration_prevents_overlapping_restart_or_resurrection(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        network.registration_release.clear()
+        advertiser.start(timeout_seconds=0)
+        assert network.registration_entered.wait(timeout=1)
+
+        advertiser.stop(timeout_seconds=0.01)
+        advertiser.request_refresh()
+        assert not advertiser.start(timeout_seconds=0)
+        assert len(network.attempts) == 1
+        assert not advertiser.is_advertising
+
+        network.registration_release.set()
+        network.wait_for(lambda: not network.live)
+        advertiser.stop()
+        assert not advertiser.is_running
+        assert len(network.attempts) == 1
+
+        assert advertiser.start()
+        assert len(network.published) == 2
+        assert network.max_live == 1
+
+    def test_daemon_stop_also_stops_recovery_started_offline(self, recovering_advertiser):
+        advertiser, network = recovering_advertiser
+        network.addresses = []
+        heartbeat = threading.Event()
+        daemon = InstantShareBleDaemon(
+            ble_service=InstantShareBleService(
+                device_name_provider=lambda: DeviceNameAdvertisement("My Mac", "dev-1"),
+                bootstrap_handler=lambda _: None,
+            ),
+            is_enabled=lambda: True,
+            mdns_advertiser=advertiser,
+            heartbeat=heartbeat.set,
+        )
+        try:
+            assert daemon.start()
+            assert heartbeat.wait(timeout=1)
+            assert advertiser.is_running
+        finally:
+            daemon.stop()
+        assert not advertiser.is_running
+        assert not network.published
+
+
+class TestLANAddressDiscovery:
+    @pytest.fixture
+    def interfaces(self):
+        addresses = {
+            "en0": [
+                SimpleNamespace(family=socket.AF_INET, address="192.168.50.17"),
+                SimpleNamespace(family=socket.AF_INET, address="192.168.50.17"),
+                SimpleNamespace(family=socket.AF_INET6, address="fe80::1"),
+            ],
+            "en1": [SimpleNamespace(family=socket.AF_INET, address="10.0.0.8")],
+            "lo0": [SimpleNamespace(family=socket.AF_INET, address="127.0.0.1")],
+            "link": [SimpleNamespace(family=socket.AF_INET, address="169.254.1.2")],
+            "pending": [SimpleNamespace(family=socket.AF_INET, address="10.0.0.9")],
+        }
+        stats = {
+            name: SimpleNamespace(isup=name != "en1")
+            for name in addresses if name != "pending"
+        }
+        with patch("instant_sharing.lan_discovery.psutil.net_if_addrs", return_value=addresses), \
+             patch("instant_sharing.lan_discovery.psutil.net_if_stats", return_value=stats):
+            yield stats
+
+    def test_mdns_uses_active_interfaces_without_hostname_resolution(self, interfaces):
+        from instant_sharing.mdns import _local_ip_addresses
+
+        with patch("socket.getaddrinfo", side_effect=OSError("Host name cannot be resolved")):
+            assert _local_ip_addresses() == ["192.168.50.17"]
+
+    def test_offline_mdns_never_falls_back_to_loopback(self, interfaces):
+        interfaces["en0"].isup = False
+        assert get_lan_ip_addresses(include_loopback_fallback=False) == []
+        assert get_lan_ip_addresses() == ["127.0.0.1"]
+
+    def test_interface_enumeration_failure_never_advertises_loopback(self):
+        with patch("instant_sharing.lan_discovery.psutil.net_if_stats", side_effect=OSError("Offline")):
+            assert get_lan_ip_addresses(include_loopback_fallback=False) == []
+
+    def test_native_monitor_notifies_reconnects_even_with_same_ip(self, interfaces):
+        bus = EventBus()
+        changes = []
+        subscription = bus.subscribe(
+            "is.network.changed", lambda **change: changes.append(change)
+        )
+        monitor = NetworkMonitor()
+        with patch("dt_image_search.tools.dts_event_bus.default_bus", bus):
+            monitor._on_network_changed(None, ["State:/Network/Global/IPv4"], None)
+            monitor._on_network_changed(None, ["State:/Network/Global/IPv4"], None)
+        subscription.dispose()
+        assert changes == [
+            {"old_ips": set(), "new_ips": {"192.168.50.17"}},
+            {"old_ips": {"192.168.50.17"}, "new_ips": {"192.168.50.17"}},
+        ]
+
+    def test_native_monitor_reports_offline_without_loopback(self, interfaces):
+        interfaces["en0"].isup = False
+        assert NetworkMonitor._get_current_ips() == set()
+
+
 class TestConstants:
     def test_service_type(self) -> None:
         assert INSTANT_SHARE_MDNS_SERVICE_TYPE == "_instantshare._tcp.local."
+
+    @pytest.mark.parametrize("relative_path", [
+        "dt_image_search/resources/AppInfoInstantShare.plist",
+        "dt_image_search/resources/AppInfo.plist",
+        "mobile/instant-share/App/Info.plist",
+        "mobile/instant-share/ShareExtension/Info.plist",
+    ])
+    def test_bonjour_declarations_match_the_unchanged_ios_service(self, relative_path):
+        repo_root = Path(__file__).resolve().parents[2]
+        properties = plistlib.loads((repo_root / relative_path).read_bytes())
+        assert "_instantshare._tcp" in properties["NSBonjourServices"]
+        assert "_instant-share._tcp" not in properties["NSBonjourServices"]
 
     def test_mdns_port_required(self) -> None:
         from instant_sharing.mdns import InstantShareMDNSAdvertiser

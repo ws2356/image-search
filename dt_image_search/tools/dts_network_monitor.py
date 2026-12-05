@@ -42,8 +42,8 @@ class NetworkMonitor:
 
     Uses SystemConfiguration.framework via pyobjc for zero-polling,
     kernel-driven notifications. Maintains an internal snapshot of LAN
-    IPv4 addresses and publishes ``is.network.ip_changed`` on the default
-    event bus when the set changes.
+    IPv4 addresses. Publishes ``is.network.changed`` for every native notification
+    and ``is.network.ip_changed`` when the address set changes.
 
     On non-macOS platforms, all methods are no-ops.
     """
@@ -114,7 +114,7 @@ class NetworkMonitor:
         try:
             from instant_sharing.lan_discovery import get_lan_ip_addresses  # type: ignore[import-untyped]
 
-            return set(get_lan_ip_addresses())
+            return set(get_lan_ip_addresses(include_loopback_fallback=False))
         except Exception:
             _logger.exception("NetworkMonitor: failed to get current IPs")
             return set()
@@ -122,14 +122,19 @@ class NetworkMonitor:
     def _on_network_changed(self, store, changed_keys, info) -> None:
         """SystemConfiguration callback — fires on *any* network state change.
 
-        We re-read the current IP set and compare against the snapshot.  If the
-        set differs we update the snapshot and publish the event.
+        Wake consumers even if a link reconnects with the same IP. Publish the
+        separate address-change event only when the snapshot differs.
         """
         _logger.debug("NetworkMonitor: network change detected, keys=%s", changed_keys)
         new_ips = self._get_current_ips()
 
         with self._lock:
             old_ips = self._ip_snapshot
+            self._ip_snapshot = new_ips
+
+        from dt_image_search.tools.dts_event_bus import default_bus
+
+        default_bus.publish("is.network.changed", old_ips=old_ips, new_ips=new_ips)
 
         if new_ips != old_ips:
             _logger.info(
@@ -137,11 +142,6 @@ class NetworkMonitor:
                 sorted(old_ips),
                 sorted(new_ips),
             )
-            with self._lock:
-                self._ip_snapshot = new_ips
-
-            from dt_image_search.tools.dts_event_bus import default_bus  # type: ignore[import-untyped,import-not-found]
-
             default_bus.publish("is.network.ip_changed", old_ips=old_ips, new_ips=new_ips)
         else:
             _logger.debug("NetworkMonitor: IPs unchanged, ignoring")
@@ -169,7 +169,7 @@ class NetworkMonitor:
             )
 
             # Subscribe to per-interface IPv4 state changes
-            patterns = ["State:/Network/Interface/.*/IPv4"]
+            patterns = ["State:/Network/Interface/.*/IPv4", "State:/Network/Global/IPv4"]
             SCDynamicStoreSetNotificationKeys(store, None, patterns)  # type: ignore[possibly-undefined]
 
             loop_source = SCDynamicStoreCreateRunLoopSource(None, store, 0)  # type: ignore[possibly-undefined]

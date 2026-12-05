@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import socket
-import threading
 import time
 from pathlib import Path
 from typing import Callable, Mapping
@@ -226,7 +225,7 @@ class InstantShareRuntime:
         )
         # Subscribe to IP change events for mDNS auto-restart
         self._network_change_subscription = default_bus.subscribe(
-            "is.network.ip_changed", self._on_ip_changed
+            "is.network.changed", self._on_network_changed
         )
         self._network_monitor.start()
         if not is_enabled_val:
@@ -269,13 +268,15 @@ class InstantShareRuntime:
             "info",
             message=(
                 f"instant-share runtime started http={http_ok} tls={tls_ok} "
-                f"mdns={result} unix={unix_ok}"
+                f"mdns_worker={self._mdns_advertiser.is_running} "
+                f"mdns_advertising={self._mdns_advertiser.is_advertising} unix={unix_ok}"
             ),
             where="instant_sharing.runtime.start",
             attributes={
                 "instant_share.http_ok": http_ok,
                 "instant_share.tls_ok": tls_ok,
-                "instant_share.mdns_ok": result,
+                "instant_share.mdns_ok": self._mdns_advertiser.is_advertising,
+                "instant_share.mdns_worker_started": self._mdns_advertiser.is_running,
                 "instant_share.unix_socket_ok": unix_ok,
                 "instant_share.http_port": self._http_server.port,
                 "instant_share.tls_port": self._tls_server.port,
@@ -341,31 +342,9 @@ class InstantShareRuntime:
             receiver_id=self._device_id_provider(),
         )
 
-    def _on_ip_changed(self, old_ips: set[str], new_ips: set[str]) -> None:
-        """Restart the mDNS advertiser when the PC's IP addresses change.
-
-        Runs on a background thread to avoid blocking the event callback.
-        """
-        _logger = logging.getLogger(__name__)
-        _logger.info(
-            "[InstantShareRuntime] IP changed old=%s new=%s, restarting mDNS advertiser",
-            sorted(old_ips) if old_ips else old_ips,
-            sorted(new_ips) if new_ips else new_ips,
-        )
-
-        def _restart() -> None:
-            if not self._mdns_advertiser.is_running:
-                _logger.info("[InstantShareRuntime] mDNS advertiser not running, skipping restart")
-                return
-            _logger.info("[InstantShareRuntime] stopping mDNS advertiser for IP change...")
-            self._mdns_advertiser.stop()
-            _logger.info("[InstantShareRuntime] restarting mDNS advertiser...")
-            if not self._mdns_advertiser.start():
-                _logger.error("[InstantShareRuntime] failed to restart mDNS advertiser after IP change")
-            else:
-                _logger.info("[InstantShareRuntime] mDNS advertiser restarted successfully")
-
-        threading.Thread(target=_restart, name="mdns_restart_on_ip_change", daemon=True).start()
+    def _on_network_changed(self, old_ips: set[str], new_ips: set[str]) -> None:
+        """Wake mDNS recovery even when a reconnect keeps the same addresses."""
+        self._mdns_advertiser.request_refresh()
 
     def _create_default_sender_identity(self, config_dir: Path | None) -> SenderIdentity:
         identity_dir = config_dir or Path.home() / ".config" / "ausearch"

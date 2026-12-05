@@ -90,6 +90,23 @@ pre-existing platform constraint.
 
 ## Protocol and delivery
 
+Discovery keeps the iOS service type `_instantshare._tcp.local.` and its TXT
+contract (`device_name`, `ip`, `port`, `tls_port`, `ver`). The desktop reads active
+network interfaces directly and uses one address snapshot for its multicast
+sockets, address records, and TXT record. It never advertises an empty address
+list or a loopback fallback.
+
+A single advertiser worker owns registration and cleanup. Native macOS network
+notifications wake it even when a reconnect keeps the same IP; notifications
+during registration are coalesced into the next refresh. The worker also checks
+addresses every three seconds and retries failed registrations without waiting
+for another notification. Going offline withdraws the old service; coming online
+registers fresh sockets and addresses. A full refresh every 60 seconds repairs
+stale multicast sockets after missed notifications or same-address reconnects.
+Starting offline keeps the receiver and recovery worker alive. Telemetry reports
+worker startup separately from actual service registration. Shutdown prevents
+network notifications from restarting a stopped worker.
+
 The UI migration keeps the existing mDNS, bootstrap, trust, upload, QR deep-link,
 and WebRTC contracts. New devices establish trust with X25519/Ed25519 and compare
 a PIN; trusted devices reuse their established trust. Sender validation and TLS
@@ -113,10 +130,28 @@ active receiving session through the orchestrator.
 
 ## Build and test
 
+Discovery unit tests run without opening multicast sockets. To also verify real
+multicast publication, withdrawal, same-IP reconnection, native refresh, and periodic
+repair, run this opt-in functional test on a host with multicast access:
+
+```bash
+SNAPGET_MDNS_LIVE_TEST=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 IS_TESTING=true \
+  uv run --frozen python -m pytest -q \
+  tests/functional/test_instant_share_mdns_recovery.py
+```
+
+It publishes uniquely named temporary services over loopback and LAN interfaces
+and leaves host networking unchanged. Both cases use real multicast sockets.
+If the terminal lacks macOS Local Network permission, the LAN case can fail
+with `No route to host` even with a valid route; loopback remains useful for
+verifying recovery, but does not verify reachability from a phone. Use
+`-k loopback` to run only that case.
+
 ```bash
 bash dt_image_search/scripts/build_pyinstaller.sh --product snapget
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 IS_TESTING=true uv run --frozen python -m pytest \
-  tests/unit/test_instant_share_mini_window.py tests/unit/test_snapget_shell.py
+  tests/unit/test_instant_share_mini_window.py tests/unit/test_snapget_shell.py \
+  tests/unit/test_instant_share_mdns_bootstrap.py
 pnpm -C dt_image_search/webui test
 bash dt_image_search/scripts/run_snapshot_tests.sh
 # Update the semantic screen snapshots after an intentional UI change:

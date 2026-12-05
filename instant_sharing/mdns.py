@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
 from instant_sharing.contracts import InstantShareMetadata
+from instant_sharing.lan_discovery import get_lan_ip_addresses
 
 
 _logger = logging.getLogger(__name__)
@@ -21,14 +22,7 @@ INSTANT_SHARE_MDNS_SERVICE_TYPE = "_instantshare._tcp.local."
 
 
 def _local_ip_addresses() -> list[str]:
-    addrs: list[str] = []
-    try:
-        hostname = socket.gethostname()
-        for info in socket.getaddrinfo(hostname, None, socket.AF_INET, socket.SOCK_STREAM):
-            addrs.append(info[4][0])
-    except Exception:
-        pass
-    return [ip for ip in addrs if ip and ip != "127.0.0.1" and not ip.startswith("169.254.")]
+    return get_lan_ip_addresses(include_loopback_fallback=False)
 
 
 class CharacteristicAccessMode(str, Enum):
@@ -179,6 +173,8 @@ class BootstrapRequest:
 
 
 class InstantShareMDNSAdvertiser:
+    """Keep a usable iOS-compatible advertisement alive across network changes."""
+
     def __init__(
         self,
         *,
@@ -187,25 +183,36 @@ class InstantShareMDNSAdvertiser:
         port: int,
         tls_port: int,
         protocol_version: str = "1",
+        address_provider: Callable[[], list[str]] = _local_ip_addresses,
+        poll_interval_seconds: float = 3.0,
+        refresh_interval_seconds: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        if poll_interval_seconds <= 0 or refresh_interval_seconds <= 0:
+            raise ValueError("mDNS polling and refresh intervals must be positive.")
         self._ble_service = ble_service
         self._desktop_name = desktop_name or "AuSearch Desktop"
         self._port = port
         self._tls_port = tls_port
         self._protocol_version = protocol_version
+        self._address_provider = address_provider
+        self._poll_interval_seconds = poll_interval_seconds
+        self._refresh_interval_seconds = refresh_interval_seconds
+        self._clock = clock
         self._zeroconf: Zeroconf | None = None
         self._service_info: ServiceInfo | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
+        self._refresh_event = threading.Event()
         self._lock = threading.RLock()
+        self._lifecycle_lock = threading.Lock()
         self._last_error: BaseException | None = None
 
     @property
     def is_advertising(self) -> bool:
         with self._lock:
-            zc = self._zeroconf
-        return zc is not None
+            return self._service_info is not None and not self._stop_event.is_set()
 
     @property
     def is_running(self) -> bool:
@@ -219,58 +226,63 @@ class InstantShareMDNSAdvertiser:
             return self._last_error
 
     def start(self, *, timeout_seconds: float = 10.0) -> bool:
-        _logger.info(
-            "[InstantShareMDNSAdvertiser] start() called, desktop_name=%s port=%d",
-            self._desktop_name,
-            self._port,
-        )
+        """Start recovery and wait for its first attempt; offline recovery continues."""
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._thread is not None and self._thread.is_alive():
+                    if self._stop_event.is_set():
+                        return False
+                else:
+                    self._ready_event = threading.Event()
+                    self._stop_event = threading.Event()
+                    self._refresh_event = threading.Event()
+                    self._last_error = None
+                    self._thread = threading.Thread(
+                        target=self._run_loop,
+                        name="instant_share_mdns_advertiser",
+                        daemon=True,
+                    )
+                    self._thread.start()
+                ready_event = self._ready_event
+        ready_event.wait(timeout=timeout_seconds)
+        return self.is_advertising
+
+    def request_refresh(self) -> None:
+        """Wake the owner thread, coalescing network notifications during recovery."""
         with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                _logger.info("[InstantShareMDNSAdvertiser] already running, returning True")
-                return True
-            self._ready_event = threading.Event()
-            self._stop_event = threading.Event()
-            self._last_error = None
-            self._thread = threading.Thread(
-                target=self._run_loop,
-                name="instant_share_mdns_advertiser",
-                daemon=True,
-            )
-            thread = self._thread
-        thread.start()
-        _logger.info("[InstantShareMDNSAdvertiser] thread started, waiting for ready event")
-        if not self._ready_event.wait(timeout=timeout_seconds):
-            _logger.warning(
-                "[InstantShareMDNSAdvertiser] did not become ready within %.1fs",
-                timeout_seconds,
-            )
-            return False
-        with self._lock:
-            if self._last_error is not None:
-                _logger.error(
-                    "[InstantShareMDNSAdvertiser] start completed with error: %s: %s",
-                    type(self._last_error).__name__,
-                    self._last_error,
-                )
-                return False
-            _logger.info(
-                "[InstantShareMDNSAdvertiser] start() succeeded, is_advertising=%s",
-                self.is_advertising,
-            )
-            return True
+            self._refresh_event.set()
 
     def stop(self, *, timeout_seconds: float = 5.0) -> None:
+        """Stop recovery without letting a new worker race with pending cleanup."""
+        with self._lifecycle_lock:
+            with self._lock:
+                thread = self._thread
+                self._stop_event.set()
+                self._refresh_event.set()
+            if thread is not None:
+                thread.join(timeout=timeout_seconds)
+                if thread.is_alive():
+                    _logger.warning(
+                        "[InstantShareMDNSAdvertiser] shutdown pending; worker still owns cleanup"
+                    )
+
+    def _close_advertisement(self) -> bool:
         with self._lock:
-            thread = self._thread
-            self._thread = None
-            self._stop_event.set()
             zeroconf = self._zeroconf
-            self._zeroconf = None
             self._service_info = None
         if zeroconf is not None:
-            zeroconf.close()
-        if thread is not None:
-            thread.join(timeout=timeout_seconds + 1.0)
+            try:
+                zeroconf.close()
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = exc
+                _logger.exception(
+                    "[InstantShareMDNSAdvertiser] failed to close previous advertisement"
+                )
+                return False
+            with self._lock:
+                self._zeroconf = None
+        return True
 
     def _build_txt_properties(self) -> dict[str, str]:
         props: dict[str, str] = {
@@ -289,54 +301,67 @@ class InstantShareMDNSAdvertiser:
         safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in name)
         return safe.rstrip("_").rstrip() or "AuSearchDesktop"
 
+    def _register(self, addresses: tuple[str, ...]) -> None:
+        zeroconf = Zeroconf(interfaces=list(addresses), ip_version=IPVersion.V4Only)
+        with self._lock:
+            self._zeroconf = zeroconf
+        properties = self._build_txt_properties()
+        properties["ip"] = ",".join(addresses)
+        properties["port"] = str(self._port)
+        service_info = ServiceInfo(
+            type_=INSTANT_SHARE_MDNS_SERVICE_TYPE,
+            name=f"{self._sanitize_service_name()}.{INSTANT_SHARE_MDNS_SERVICE_TYPE}",
+            addresses=[socket.inet_aton(address) for address in addresses],
+            port=self._port,
+            properties=properties,
+        )
+        zeroconf.register_service(service_info, ttl=120, allow_name_change=True)
+        with self._lock:
+            self._service_info = service_info
+            self._last_error = None
+        _logger.info(
+            "[InstantShareMDNSAdvertiser] service registered name=%s ip=%s port=%d tls_port=%d",
+            service_info.name, properties["ip"], self._port, self._tls_port,
+        )
+
     def _run_loop(self) -> None:
-        _logger.info("[InstantShareMDNSAdvertiser] _run_loop entered")
+        advertised_addresses: tuple[str, ...] = ()
+        last_refresh = 0.0
         try:
-            zeroconf = Zeroconf(ip_version=IPVersion.V4Only)
-            with self._lock:
-                self._zeroconf = zeroconf
-            _logger.info("[InstantShareMDNSAdvertiser] created Zeroconf instance")
-            addresses = [socket.inet_aton(addr) for addr in _local_ip_addresses()]
-            properties = self._build_txt_properties()
-            properties["ip"] = ",".join(addr for addr in _local_ip_addresses())
-            properties["port"] = str(self._port)
-            _logger.info(
-                "[InstantShareMDNSAdvertiser] built TXT properties: %s",
-                properties,
-            )
-            _logger.info(
-                "[InstantShareMDNSAdvertiser] local addresses: %s",
-                [socket.inet_ntoa(addr) if isinstance(addr, bytes) else addr for addr in addresses],
-            )
-            service_name = self._sanitize_service_name()
-            _logger.info("[InstantShareMDNSAdvertiser] service name: %s", service_name)
-            service_info = ServiceInfo(
-                type_=INSTANT_SHARE_MDNS_SERVICE_TYPE,
-                name=f"{service_name}.{INSTANT_SHARE_MDNS_SERVICE_TYPE}",
-                addresses=addresses,
-                port=self._port,
-                properties=properties,
-            )
-            with self._lock:
-                self._service_info = service_info
-            _logger.info("[InstantShareMDNSAdvertiser] registering service %s", service_info.name)
-            zeroconf.register_service(service_info, ttl=120)
-            _logger.info("[InstantShareMDNSAdvertiser] service registered, advertising started")
-            self._ready_event.set()
             while not self._stop_event.is_set():
-                if self._stop_event.wait(5.0):
+                with self._lock:
+                    refresh_requested = self._refresh_event.is_set()
+                    self._refresh_event.clear()
+                try:
+                    addresses = tuple(sorted(set(self._address_provider())))
+                    if not addresses:
+                        if advertised_addresses:
+                            _logger.info("[InstantShareMDNSAdvertiser] offline; withdrawing advertisement")
+                        self._close_advertisement()
+                        advertised_addresses = ()
+                    elif (
+                        refresh_requested
+                        or addresses != advertised_addresses
+                        or not self.is_advertising
+                        or self._clock() - last_refresh >= self._refresh_interval_seconds
+                    ):
+                        if self._close_advertisement() and not self._stop_event.is_set():
+                            self._register(addresses)
+                            advertised_addresses = addresses
+                            last_refresh = self._clock()
+                except Exception as exc:
+                    with self._lock:
+                        self._last_error = exc
+                    self._close_advertisement()
+                    _logger.exception("[InstantShareMDNSAdvertiser] advertisement failed; will retry")
+                finally:
+                    self._ready_event.set()
+                if self._stop_event.is_set():
                     break
-            _logger.info("[InstantShareMDNSAdvertiser] stop event received, exiting")
-        except BaseException as exc:
-            with self._lock:
-                self._last_error = exc
-            _logger.exception(
-                "[InstantShareMDNSAdvertiser] _run_loop terminated with error: %s: %s",
-                type(exc).__name__,
-                exc,
-            )
-            self._ready_event.set()
+                self._refresh_event.wait(self._poll_interval_seconds)
         finally:
+            self._close_advertisement()
+            self._ready_event.set()
             _logger.info("[InstantShareMDNSAdvertiser] _run_loop exited")
 
 
@@ -385,7 +410,9 @@ class InstantShareBleDaemon:
                 daemon=True,
             )
             thread = self._thread
-        thread.start()
+            if self._mdns_advertiser is not None:
+                self._mdns_advertiser.start(timeout_seconds=0)
+            thread.start()
         return True
 
     def stop(self) -> None:
@@ -400,21 +427,6 @@ class InstantShareBleDaemon:
             thread.join(timeout=max(self._poll_interval_seconds, 0.1) * 5)
 
     def _run_loop(self) -> None:
-        _started_mdns = False
-        if self._mdns_advertiser is not None:
-            def _start_mdns():
-                try:
-                    ok = self._mdns_advertiser.start()  # type: ignore[union-attr]
-                    if not ok:
-                        _logger.warning(
-                            "[InstantShareBleDaemon] mDNS advertiser failed to start, continuing without advertising"
-                        )
-                except Exception:
-                    _logger.exception(
-                        "[InstantShareBleDaemon] mDNS advertiser start threw, continuing without advertising"
-                    )
-            threading.Thread(target=_start_mdns, name="instant_share_mdns_startup", daemon=True).start()
-            _started_mdns = True
         while not self._stop_event.is_set():
             if self._heartbeat is not None:
                 self._heartbeat()

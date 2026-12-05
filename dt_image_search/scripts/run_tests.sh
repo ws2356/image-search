@@ -119,6 +119,13 @@ for test in "${unit_and_functional_tests[@]}"; do
   fi
 done
 
+echo "Running mDNS network recovery tests..."
+if ! PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --project "$this_dir/../.." --frozen python -m pytest \
+  "$this_dir/../../tests/unit/test_instant_share_mdns_bootstrap.py" \
+  "$this_dir/../../tests/functional/test_instant_share_mdns_recovery.py"; then
+  has_failed=true
+fi
+
 echo "Running WebUI tests..."
 if ! (
   cd "$this_dir/../webui"
