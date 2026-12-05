@@ -50,6 +50,21 @@ AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置�
 
 iOS 工具链配置、原生接入、构建和测试统一安排在 Vant 之后，届时配置完整 Xcode、对应 DCloud SDK 和签名；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
 
+## Android 签名与 AppKey
+
+申请 Android 离线 AppKey 前即可本地生成签名证书，不需要先构建 APK。在本目录执行：
+
+```bash
+pnpm android:signing create
+pnpm android:signing info
+```
+
+`create` 创建项目专用 RSA 3072 位 PKCS12 签名库（文件名 `snapget.keystore`，别名 `snapget`，有效期 10000 天）；目录已存在时拒绝覆盖。`info` 只读取现有签名并输出公开证书的 SHA1、SHA256 和 MD5，不重新生成密钥。将 AppID `__UNI__9EE898B`、包名 `net.boldman.snapget` 和输出的 SHA1 填入 DCloud Android 平台信息；若表单另外要求 MD5 / SHA256，使用同一次输出的对应值。这里是 APK 签名证书指纹，与 PC 配对使用的设备证书无关。
+
+签名库、公开证书和随机密码文件保存在已忽略的 `native/android/signing.local/`，目录权限为 `700`，文件为 `600`；密码不打印、不放进命令行参数或 manifest。可通过 `SNAPGET_ANDROID_SIGNING_DIR` 指定已有父目录下的其他本机存储位置。妥善备份整个目录，后续构建继续使用同一签名身份。
+
+按 DCloud 官方要求，离线 AppKey 不区分 debug / release，调试包也必须用申请时的签名证书。原生工程接入时需要显式为两种构建配置这一签名，不能直接使用 Android 默认 debug 签名；当前脚本只准备签名材料，还未接入 APK 构建。申请后的 AppKey 通过本机 `DCLOUD_APP_KEY` 配置，不提交到仓库。
+
 ## 文档
 
 - [需求](./docs/REQUIREMENTS.md)

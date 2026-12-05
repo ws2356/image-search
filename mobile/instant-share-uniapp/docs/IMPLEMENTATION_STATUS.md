@@ -12,12 +12,14 @@ Created: 2026-12-05
 - 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
 - 当前只有 Xcode Command Line Tools，没有可用的完整 Xcode；iOS 工具链、构建和测试已排到 Vant 之后，不阻塞当前 Android 开发。
 - 用户已创建 DCloud 应用，AppID `__UNI__9EE898B`、Android 包名 `net.boldman.snapget` 已配置到 `apps/mobile/src/manifest.json`；诊断直接读取该文件，拒绝与环境变量中旧 AppID 冲突的配置。
+- 已通过 `pnpm android:signing create` 生成本机专用 APK 签名库，别名 `snapget`；SHA1 为 `4C:39:7C:83:5B:46:FC:9A:3F:01:CA:E6:37:87:64:FA:8B:44:DF:73`，可填写到 DCloud 申请离线 AppKey。签名库、密码及导出证书位于被忽略的 `native/android/signing.local/`，应备份后持续复用；尚未配置到原生 APK 构建。
 - 尚未配置本项目 DCloud 离线 SDK 和离线 AppKey；这些是当前本地离线打包路线的缺项，不是资源构建或所有打包路线的共同前置条件。AppID / AppKey 用于 DCloud 工具链与 SDK 配置，不是 PC 业务传输 API 凭据。
 
 ## 任务与验证
 
 | 独立任务 | 实现进度 | 验证 |
 | --- | --- | --- |
+| DCloud 标识与 Android 签名准备 | 已配置 AppID / 包名，已生成本机签名身份和指纹查询脚本 | 资源构建通过；指纹读回、密码不输出、拒绝覆盖、文件权限与 Git 忽略、缺项和非法参数检查通过；AppKey 待申请 |
 | 最简 workspace、离线 UI 与 uni-app 容器 | 资源工程完成 | `pnpm typecheck`、40 项测试、`pnpm build` 通过；原生运行待验证 |
 | PC 链接与接收清单契约 | 已实现纯 Core 解析及异常输入校验 | `pnpm typecheck`、40 项测试通过；真实 PC 链路待原生能力可用后验证 |
 | 扫描 PC 分享二维码 | 已接入 uni-app 扫码桥及 SnapGet 分享链接识别 | `pnpm typecheck`、`pnpm build` 通过；相机实机操作待 App 原生基座验证 |

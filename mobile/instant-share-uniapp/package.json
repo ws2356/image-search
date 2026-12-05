@@ -6,6 +6,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "doctor": "bash scripts/doctor.sh",
+    "android:signing": "node scripts/android-signing.mjs",
     "dev": "bash scripts/dev.sh",
     "build": "bash scripts/build.sh",
     "typecheck": "vue-tsc --noEmit",
