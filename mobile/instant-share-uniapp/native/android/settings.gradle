@@ -3,6 +3,21 @@
  * Author: GPT-6 (Codex)
  * Created: 2026-12-05
  */
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 rootProject.name = 'snapget-native'
 include ':security'
 include ':protocol'
+if (providers.gradleProperty('androidApp').orNull == 'true' ||
+    providers.gradleProperty('androidPlatform').orNull == 'true') {
+    include ':platform'
+}
+if (providers.gradleProperty('androidApp').orNull == 'true') {
+    include ':app'
+}

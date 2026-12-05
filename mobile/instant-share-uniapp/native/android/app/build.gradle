@@ -1,0 +1,80 @@
+/*
+ * Purpose: Package the offline uni-app runtime and native capabilities with a stable signing identity.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+def mobileManifest = new groovy.json.JsonSlurper().parse(file('../../../apps/mobile/src/manifest.json'))
+def signingDirectory = file(System.getenv('SNAPGET_ANDROID_SIGNING_DIR') ?: '../signing.local')
+def sdkLibraries = System.getenv('DCLOUD_ANDROID_LIBS')
+if (!sdkLibraries || !file(sdkLibraries).isDirectory()) {
+    throw new GradleException('Set DCLOUD_ANDROID_LIBS to the matching SDK sample runtime libraries directory.')
+}
+if (!System.getenv('DCLOUD_APP_KEY')) throw new GradleException('Configure DCLOUD_APP_KEY in .env.local.')
+if (!new File(signingDirectory, 'snapget.keystore').isFile() ||
+    !new File(signingDirectory, 'password.txt').isFile()) {
+    throw new GradleException('Create or configure the existing project Android signing identity first.')
+}
+
+android {
+    namespace 'net.boldman.snapget'
+    compileSdk 36
+    defaultConfig {
+        applicationId mobileManifest['app-plus'].distribute.android.packagename
+        minSdk 26
+        targetSdk 36
+        versionCode Integer.parseInt(mobileManifest.versionCode)
+        versionName mobileManifest.versionName
+        manifestPlaceholders = [dcloudAppKey: System.getenv('DCLOUD_APP_KEY')]
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+    signingConfigs {
+        snapget {
+            storeFile new File(signingDirectory, 'snapget.keystore')
+            storePassword new File(signingDirectory, 'password.txt').text.trim()
+            keyAlias 'snapget'
+            keyPassword new File(signingDirectory, 'password.txt').text.trim()
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.snapget }
+        release {
+            signingConfig signingConfigs.snapget
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('generated/assets')
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        resources.excludes += ['META-INF/versions/**', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA']
+    }
+    androidResources {
+        additionalParameters += ['--auto-add-overlay']
+        ignoreAssetsPattern '!.svn:!.git:.*:!CVS:!thumbs.db:!picasa.ini:!*.scc:*~'
+    }
+}
+
+dependencies {
+    implementation project(':platform')
+    implementation fileTree(dir: sdkLibraries, include: ['*.aar', '*.jar'])
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
+    implementation 'androidx.fragment:fragment:1.5.7'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.alibaba:fastjson:1.2.83'
+    implementation 'com.facebook.fresco:fresco:3.4.0'
+    implementation 'com.facebook.fresco:middleware:3.4.0'
+    implementation 'com.facebook.fresco:animated-gif:3.4.0'
+    implementation 'com.facebook.fresco:webpsupport:3.4.0'
+    implementation 'com.facebook.fresco:animated-webp:3.4.0'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+    implementation 'net.lingala.zip4j:zip4j:2.11.5'
+}

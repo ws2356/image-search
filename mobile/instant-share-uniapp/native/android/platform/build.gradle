@@ -1,0 +1,26 @@
+/*
+ * Purpose: Isolate Android services from the DCloud plugin adapter.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+plugins {
+    id 'com.android.library' version '9.5.3'
+}
+
+android {
+    namespace 'net.boldman.snapget.platform'
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+        testInstrumentationRunner 'net.boldman.snapget.platform.PlatformInstrumentation'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    api project(':protocol')
+    implementation 'androidx.core:core:1.16.0'
+}

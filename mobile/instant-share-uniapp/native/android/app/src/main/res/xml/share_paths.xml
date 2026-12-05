@@ -1,0 +1,8 @@
+<!--
+Purpose: Restrict outgoing file grants to staged SnapGet content.
+Author: GPT-6 (Codex)
+Created: 2026-12-05
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="snapget" path="snapget/" />
+</paths>

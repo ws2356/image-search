@@ -1,0 +1,16 @@
+<!--
+Purpose: Keep the native host chrome consistent with the functional light WebView.
+Author: GPT-6 (Codex)
+Created: 2026-12-05
+-->
+<resources>
+    <style name="SnapGetTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+    <style name="SnapGetEntryTheme" parent="SnapGetTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

@@ -1,0 +1,56 @@
+<!--
+Purpose: Route Android sharing and verified web links into the offline uni-app host.
+Author: GPT-6 (Codex)
+Created: 2026-12-05
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <application android:name="io.dcloud.application.DCloudApplication"
+        android:label="SnapGet" android:allowBackup="false" android:usesCleartextTraffic="true"
+        android:supportsRtl="true" android:theme="@style/SnapGetTheme"
+        tools:replace="android:allowBackup">
+        <meta-data android:name="dcloud_appkey" android:value="${dcloudAppKey}" />
+        <meta-data android:name="DCLOUD_DARK_MODE" android:value="light" />
+        <activity android:name=".SnapGetEntry" android:exported="true" android:launchMode="singleTask"
+            android:theme="@style/SnapGetEntryTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dl.boldman.net" android:path="/share" />
+            </intent-filter>
+        </activity>
+        <activity android:name="io.dcloud.PandoraEntry" android:exported="false"
+            android:launchMode="singleTask" android:theme="@style/SnapGetEntryTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation" />
+        <activity android:name="io.dcloud.PandoraEntryActivity" android:exported="false"
+            android:launchMode="singleTask" android:hardwareAccelerated="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|mcc|mnc|fontScale|keyboard|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/SnapGetTheme" android:windowSoftInputMode="adjustResize" />
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+        </provider>
+        <provider android:name="io.dcloud.common.util.DCloud_FileProvider" android:authorities="${applicationId}.dc.fileprovider"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+        </provider>
+    </application>
+</manifest>
