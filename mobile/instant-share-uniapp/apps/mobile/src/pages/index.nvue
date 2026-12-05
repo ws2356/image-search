@@ -30,6 +30,7 @@ export default {
       if (response.ok) {
         this.latest = response.result;
         this.emit(response.result);
+        if (!response.result.flow) this.native.request({ method: "discover", params: {} }, () => {});
       }
     });
   },
@@ -72,24 +73,45 @@ export default {
             continue;
           }
           this.scanning = true;
-          uni.scanCode({
-            onlyFromCamera: true,
-            scanType: ["qrCode"],
-            success: (result) => {
-              this.reply(request.id, true, { text: result.result });
-            },
-            fail: () => this.reply(request.id, false, {
-              code: "SCAN_FAILED",
-              message: "二维码扫描已取消或无法启动。",
-            }),
-            complete: () => { this.scanning = false; },
-          });
+          this.scan(request.id);
         } else {
           this.reply(request.id, false, {
             code: "UNAVAILABLE",
             message: "原生传输模块尚未接入。",
           });
         }
+      }
+    },
+    async scan(id) {
+      try {
+        if (uni.getSystemInfoSync().platform === "android") {
+          const allowed = await new Promise((resolve) => {
+            plus.android.requestPermissions(["android.permission.CAMERA"],
+              (result) => resolve(result.granted.includes("android.permission.CAMERA")),
+              () => resolve(false));
+          });
+          if (!allowed) {
+            this.scanning = false;
+            this.reply(id, false, {
+              code: "CAMERA_DENIED",
+              message: "相机权限未开启。请在系统设置中允许 SnapGet 使用相机，或粘贴电脑分享链接。",
+            });
+            return;
+          }
+        }
+        uni.scanCode({
+          onlyFromCamera: true,
+          scanType: ["qrCode"],
+          success: (result) => this.reply(id, true, { text: result.result }),
+          fail: () => this.reply(id, false, {
+            code: "SCAN_FAILED",
+            message: "二维码扫描已取消或无法启动。",
+          }),
+          complete: () => { this.scanning = false; },
+        });
+      } catch {
+        this.scanning = false;
+        this.reply(id, false, { code: "SCAN_FAILED", message: "无法启动相机，请检查相机权限后重试。" });
       }
     },
     reply(id, ok, value) {

@@ -56,4 +56,8 @@ pnpm test:device R28M324N4HM --discovery
 
 配置、调试和 APK/AAB 入口见 [项目 README](../../README.md)。`-PandroidApp=true` 才加载 `app` 与 DCloud 依赖；默认 JVM 测试不会解析 Android 插件，`-PandroidPlatform=true` 只加载平台模块。
 
-当前本机未配置 DCloud Android 离线 SDK。完整宿主、插件、相机、系统分享 UI 和 release APK 仍需构建运行后验收。资源编译器报告 `5.27 (vue3)`，HBuilderX 安装版本为 5.34；必须匹配实际资源和 SDK 版本，不能视为已经兼容。
+已接入 DCloud Android SDK `5.38.82692_20261125`，全部 DCloud npm 直接依赖统一到 `3.0.0-alpha-5030820261124002`，资源编译器为 5.38。完整 App 的系统分享入口、桥、PIN、双向传输与系统输出已在模拟器运行；平台层另有 Android 12 真机记录。
+
+`pnpm test:app emulator-5554 [--release]` 验证已安装的完整 APK。Debug 操作真实 DOM，release 通过 Android 可访问性控件操作；系统 chooser 使用返回手势退出，避免重复 BACK 事件影响 App。测试 APK 中的 `AppFixtureActivity` 提供实际跨应用图片 URI 授权和 Android NSD 广播，未加入正式包。网络通过宿主地址，不使用 ADB reverse；这不代表外部 LAN 多播已验收。
+
+所有实际证据、相机和发行验证边界见 [实施记录](../../docs/IMPLEMENTATION_STATUS.md)。

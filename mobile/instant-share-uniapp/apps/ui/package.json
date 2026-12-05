@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@snapget/core": "workspace:*",
+    "@snapget/theme": "workspace:*",
+    "vant": "4.10.2",
     "vue": "3.4.21"
   },
   "devDependencies": {

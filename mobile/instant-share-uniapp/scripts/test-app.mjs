@@ -59,6 +59,7 @@ async function until(operation, description, timeout = 20_000) {
 }
 
 async function connect() {
+  await appForeground();
   socket?.close();
   if (debugPort) adb("forward", "--remove", `tcp:${debugPort}`);
   const pid = await until(() => shell("pidof", packageName).trim(), "App process");
@@ -85,6 +86,11 @@ async function connect() {
   await until(async () => (await evaluate("document.querySelector('main') && !document.body.innerText.includes('请在 SnapGet Android App')")), "connected DOM bridge");
 }
 
+async function appForeground() {
+  await until(() => /(?:topResumedActivity|mResumedActivity).*?io\.dcloud\.PandoraEntryActivity/.test(
+    shell("dumpsys", "activity", "activities")), "DCloud activity foreground");
+}
+
 async function cdp(method, params = {}) {
   const id = ++requestId;
   return new Promise((resolveRequest, reject) => {
@@ -107,7 +113,8 @@ function hierarchy() {
 function nodes(xml) {
   return [...xml.matchAll(/<node\b([^>]+)>/g)].map(match => Object.fromEntries(
     [...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(attribute => [attribute[1],
-      attribute[2].replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&")])
+      attribute[2].replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&")
+        .replace(/[\uE000-\uF8FF]/g, "").trim()])
   ));
 }
 function tapNode(node) {
@@ -128,10 +135,10 @@ async function click(text) {
     }
     throw new Error(`Visible enabled control: ${text}`);
   }
-  assert.equal(await evaluate(`(() => {
+  await until(() => evaluate(`(() => {
     const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(text)});
     if (!button || button.disabled) return false; button.click(); return true;
-  })()`), true, `Enabled button: ${text}`);
+  })()`), `Enabled button: ${text}`);
 }
 async function fill(selector, value) {
   await evaluate(`(() => { const input = document.querySelector(${JSON.stringify(selector)});
@@ -170,6 +177,36 @@ async function closeChooser() {
   }, "return from chooser");
 }
 
+async function cameraChecks() {
+  shell("am", "force-stop", packageName);
+  shell("pm", "revoke", packageName, "android.permission.CAMERA");
+  shell("pm", "clear-permission-flags", packageName, "android.permission.CAMERA", "user-set", "user-fixed");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
+  if (!release) await connect();
+  await until(async () => (await body()).includes("扫描二维码"), "camera test home", 45_000);
+  await click("扫描二维码");
+  const denied = await until(() => nodes(hierarchy()).find(node =>
+    node["resource-id"].endsWith(":id/permission_deny_button")), "camera permission request");
+  assert.ok(tapNode(denied));
+  await until(async () => (await body()).includes("相机权限未开启"), "camera denial feedback");
+  await record("camera-denied");
+  await click("扫描二维码");
+  const allowed = await until(() => nodes(hierarchy()).find(node =>
+    node["resource-id"].endsWith(":id/permission_allow_foreground_only_button")), "request camera again");
+  assert.ok(tapNode(allowed));
+  await until(() => hierarchy().includes('text="Scan code"'), "native scanner");
+  await until(() => /Active Camera Clients:\s*\[\s*\([^)]*Client Package Name: net\.boldman\.snapget/.test(
+    shell("dumpsys", "media.camera")), "camera opened by SnapGet");
+  shell("screencap", "-p", "/sdcard/snapget-app-test.png");
+  adb("pull", "/sdcard/snapget-app-test.png", join(directory, "camera-preview.png"));
+  evidence.push("camera-preview");
+  console.log("PASS camera-preview");
+  shell("input", "keyevent", "BACK");
+  await until(async () => (await body()).includes("二维码扫描已取消"), "scanner cancellation");
+  await record("camera-canceled");
+}
+
 function shareUrl(state, kind, ports) {
   const link = new URL("https://dl.boldman.net/share");
   const details = state.links[kind];
@@ -193,6 +230,7 @@ async function releaseChecks(ports, control) {
   shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
     "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
   await click("重新搜索电脑");
   await until(async () => (await body()).includes("SnapGet host test"), "release NSD");
   await click("SnapGet cold system share 中文 移除");
@@ -212,6 +250,7 @@ async function releaseChecks(ports, control) {
   for (const kind of ["text", "image", "mixed"]) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", shareUrl(state, kind, ports));
+    await appForeground();
     await click("领取");
     await until(async () => (await body()).includes("分享完成"), `release receive ${kind}`);
     if (kind === "text") await click("复制");
@@ -220,10 +259,6 @@ async function releaseChecks(ports, control) {
     await closeChooser();
     await finish();
   }
-  shell("input", "swipe", 500, 400, 500, 2000, 500);
-  await click("扫描二维码");
-  await record("release-camera-entry");
-  shell("input", "keyevent", "BACK");
 }
 
 try {
@@ -249,6 +284,7 @@ try {
   shell("am", "force-stop", packageName);
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.SEND",
     "-t", "text/plain", "--es", "android.intent.extra.TEXT", "SnapGet cold system share 中文");
+  await appForeground();
   if (release) {
     await releaseChecks(ports, control);
   } else {
@@ -264,6 +300,7 @@ try {
   shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
     "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
   await click("重新搜索电脑");
   await until(() => evaluate("!!document.querySelector('input[name=device]')"), "system NSD advertisement");
   await evaluate("document.querySelector('input[name=payload]').click();document.querySelector('input[name=device]').click()");
@@ -284,6 +321,7 @@ try {
 
   for (const count of [1, 2]) {
     shell("am", "start", "-n", fixtureComponent, "--ei", "images", count);
+    await appForeground();
     await until(async () => (await body()).includes(`${count} 张图片`), `warm SEND images ${count}`);
     await click("重新搜索电脑");
     await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery after system entry");
@@ -347,15 +385,14 @@ try {
   await fill("#share-link", canceledLink.toString());
   await click("领取分享");
   await until(async () => (await body()).includes("正在连接电脑"), "pending transfer");
-  await cdp("Page.enable");
-  const cancelClick = click("取消分享");
-  await pause(250);
-  await cdp("Page.handleJavaScriptDialog", { accept: true });
-  await cancelClick;
+  await click("取消分享");
+  await until(() => evaluate("!!document.querySelector('.van-dialog__confirm')"), "cancel confirmation");
+  await click("确认");
   await until(async () => (await body()).includes("分享已取消"), "cancel live transfer");
   await record("cancel-transfer");
   await finish();
   }
+  await cameraChecks();
   writeFileSync(join(directory, "result.json"), JSON.stringify({
     passed: evidence, serial, transport: "emulator host 10.0.2.2, no ADB reverse",
     discovery: "Android system DNS-SD test advertiser; external LAN multicast and physical camera require separate checks",

@@ -111,5 +111,5 @@ elif [[ "$mode" == android-cloud ]]; then
   printf 'INFO Cloud packaging uses HBuilderX/DCloud account, package and signing configuration; local offline SDK/AppKey are not checked.\n'
   printf 'INFO Native plugin support on this packaging route remains unverified.\n'
 fi
-printf 'SKIP iOS toolchain, builds and tests are deferred until after Vant.\n'
+printf 'SKIP iOS toolchain, builds and tests are deferred for this Android delivery.\n'
 exit "$failed"

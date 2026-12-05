@@ -94,14 +94,19 @@ function packageAndroid(variant, format, skipResources = false) {
     ? join(native, `app/build/outputs/apk/${variant}/app-${variant}.apk`)
     : join(native, `app/build/outputs/bundle/${variant}/app-${variant}.aab`);
   if (!existsSync(artifact)) throw new Error("Gradle 未产出预期安装包。");
+  const keystoreSha = output("node", ["scripts/android-signing.mjs", "info"]).match(/SHA256: ([A-F0-9:]+)/)?.[1].replaceAll(":", "").toLowerCase();
   if (format === "apk") {
     const sdk = environment.ANDROID_HOME ?? environment.ANDROID_SDK_ROOT;
     if (!sdk) throw new Error("请设置 ANDROID_HOME 以验证 APK 签名。");
     const tools = readdirSync(join(sdk, "build-tools")).sort((first, second) => first.localeCompare(second, undefined, { numeric: true })).at(-1);
     run(join(sdk, "build-tools", tools, "apksigner"), ["verify", "--print-certs", artifact]);
-    const keystoreSha = output("node", ["scripts/android-signing.mjs", "info"]).match(/SHA256: ([A-F0-9:]+)/)?.[1].replaceAll(":", "").toLowerCase();
     const apkSha = output(join(sdk, "build-tools", tools, "apksigner"), ["verify", "--print-certs", artifact]).match(/certificate SHA-256 digest: ([a-f0-9]+)/)?.[1];
     if (!keystoreSha || keystoreSha !== apkSha) throw new Error("APK 签名与登记的项目签名不匹配。");
+  } else {
+    run("jarsigner", ["-verify", artifact]);
+    const bundleSha = output("keytool", ["-J-Duser.language=en", "-printcert", "-jarfile", artifact])
+      .match(/SHA256: ([A-F0-9:]+)/)?.[1].replaceAll(":", "").toLowerCase();
+    if (!keystoreSha || keystoreSha !== bundleSha) throw new Error("AAB 签名与登记的项目签名不匹配。");
   }
   console.log(`产物：${artifact}`);
   return artifact;

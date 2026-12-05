@@ -3,13 +3,13 @@ Purpose: Route Android sharing and verified web links into the offline uni-app h
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:name="io.dcloud.application.DCloudApplication"
         android:label="SnapGet" android:allowBackup="false" android:usesCleartextTraffic="true"
         android:supportsRtl="true" android:theme="@style/SnapGetTheme"
-        tools:replace="android:allowBackup">
+        android:icon="@drawable/snapget_icon">
         <meta-data android:name="dcloud_appkey" android:value="${dcloudAppKey}" />
         <meta-data android:name="DCLOUD_DARK_MODE" android:value="light" />
         <activity android:name=".SnapGetEntry" android:exported="true" android:launchMode="singleTask"
