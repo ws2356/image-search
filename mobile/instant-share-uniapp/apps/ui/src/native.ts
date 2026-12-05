@@ -3,12 +3,13 @@
  * Author: GPT-6 (Codex)
  * Created: 2026-12-05
  */
-import { BRIDGE_VERSION, type BridgeRequest, type BridgeResponse } from "@snapget/core";
+import { BRIDGE_VERSION, type BridgeRequest, type BridgeResponse, type NativeEvent } from "@snapget/core";
 
 declare global {
   interface Window {
     uni?: { postMessage(options: { data: BridgeRequest }): void };
     SnapGetReceive?: (message: BridgeResponse) => void;
+    SnapGetEvent?: (event: NativeEvent) => void;
   }
 }
 
@@ -27,6 +28,10 @@ export class NativeBridge {
   private requestSequence = 0;
   private disposed = false;
   private readonly receive: (message: BridgeResponse) => void;
+  private readonly listeners = new Set<(event: NativeEvent) => void>();
+  private readonly receiveEvent = (event: NativeEvent) => {
+    if (!this.disposed) for (const listener of this.listeners) listener(event);
+  };
 
   constructor() {
     this.receive = (message) => {
@@ -41,6 +46,13 @@ export class NativeBridge {
       else request.reject(new Error(`${message.error.code}: ${message.error.message}`));
     };
     window.SnapGetReceive = this.receive;
+    window.SnapGetEvent = this.receiveEvent;
+  }
+
+  /** Release event handlers with the page that owns them. */
+  subscribe(listener: (event: NativeEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
 
   /** Send a bounded request to the App shell; browser preview never simulates native success. */
@@ -76,6 +88,8 @@ export class NativeBridge {
       request.reject(new Error("页面已关闭"));
     }
     this.pending.clear();
+    this.listeners.clear();
     if (window.SnapGetReceive === this.receive) delete window.SnapGetReceive;
+    if (window.SnapGetEvent === this.receiveEvent) delete window.SnapGetEvent;
   }
 }

@@ -14,7 +14,35 @@ import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
 
 export default {
   data() {
-    return { scanning: false };
+    return { scanning: false, native: null, latest: null };
+  },
+  onLoad() {
+    this.native = uni.requireNativePlugin("SnapGet-Native");
+    if (this.native) {
+      this.native.subscribe((event) => {
+        if (event && typeof event.revision === "number") this.latest = event;
+        this.emit(event);
+      });
+    }
+  },
+  onShow() {
+    if (this.native) this.native.request({ method: "snapshot", params: {} }, (response) => {
+      if (response.ok) {
+        this.latest = response.result;
+        this.emit(response.result);
+      }
+    });
+  },
+  onHide() {
+    if (this.native) this.native.request({ method: "stopDiscovery", params: {} }, () => {});
+  },
+  onUnload() {
+    if (this.native) this.native.unsubscribe();
+  },
+  onBackPress() {
+    if (!this.latest?.flow) return false;
+    this.emit({ event: "back" });
+    return true;
   },
   methods: {
     onMessage(event) {
@@ -26,11 +54,15 @@ export default {
         } catch {
           continue;
         }
-        if (request.method === "status") {
+        if (request.method !== "scanShareLink" && this.native) {
+          this.native.request({ method: request.method, params: request.params }, (response) => {
+            this.reply(request.id, response.ok, response.ok ? response.result : response.error);
+          });
+        } else if (request.method === "status") {
           this.reply(request.id, true, {
             available: false,
             platform: uni.getSystemInfoSync().platform,
-            message: "WebView 实时桥已连接；原生传输模块尚未接入。",
+            message: "当前安装包未包含 SnapGet 原生插件，请安装项目生成的 Android 安装包。",
           });
         } else if (request.method === "scanShareLink") {
           if (this.scanning) {
@@ -66,6 +98,10 @@ export default {
         ? { version: BRIDGE_VERSION, id, ok: true, result: value }
         : { version: BRIDGE_VERSION, id, ok: false, error: value };
       this.$refs.content.evalJS(`window.SnapGetReceive(${JSON.stringify(response)})`);
+    },
+    emit(event) {
+      if (!this.$refs.content || !event) return;
+      this.$refs.content.evalJS(`window.SnapGetEvent && window.SnapGetEvent(${JSON.stringify(event)})`);
     },
   },
 };

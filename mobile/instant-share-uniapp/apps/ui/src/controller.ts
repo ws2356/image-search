@@ -1,0 +1,128 @@
+/**
+ * Purpose: Coordinate page requests and native snapshots without placing session logic in views.
+ * Author: GPT-6 (Codex)
+ * Created: 2026-12-05
+ */
+import { reactive } from "vue";
+import { parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
+import { NativeBridge } from "./native";
+
+/** Own one page's bridge subscription; the Android controller owns the underlying transfer. */
+export class ApplicationController {
+  readonly state = reactive({
+    available: false,
+    error: "",
+    discoveryError: "",
+    searching: false,
+    busy: false,
+    snapshot: {
+      revision: 0, hasSucceeded: false, peers: [], devices: [], inbox: [], links: [], entryError: "",
+    } as ApplicationSnapshot,
+  });
+  onBack: () => void = () => {};
+  private unsubscribe: () => void;
+  private searchTimer?: ReturnType<typeof setTimeout>;
+  private pendingActions = 0;
+
+  constructor(private readonly bridge: NativeBridge) {
+    this.unsubscribe = bridge.subscribe((event) => this.receive(event));
+  }
+
+  async connect(): Promise<void> {
+    try {
+      const status = await this.bridge.request<{ available: boolean; message: string }>("status");
+      this.state.available = status.available;
+      if (!status.available) throw new Error(status.message);
+      this.apply(await this.bridge.request<ApplicationSnapshot>("snapshot"));
+    } catch (error) {
+      this.state.error = message(error);
+    }
+  }
+
+  async discover(): Promise<void> {
+    this.state.searching = true;
+    this.state.discoveryError = "";
+    clearTimeout(this.searchTimer);
+    if (!await this.action("discover")) {
+      this.state.searching = false;
+      return;
+    }
+    this.searchTimer = setTimeout(() => { this.state.searching = false; }, 10_000);
+  }
+
+  async scan(): Promise<void> {
+    this.state.error = "";
+    try {
+      const result = await this.bridge.request<{ text: string }>("scanShareLink", {}, 300_000);
+      await this.receiveLink(result.text);
+    } catch (error) {
+      this.state.error = message(error);
+    }
+  }
+
+  async receiveLink(link: string): Promise<void> {
+    this.state.error = "";
+    try {
+      const parsed = parseShareLink(link);
+      if (await this.action("receive", { link: parsed })) await this.action("dismissLink", { link });
+    } catch (error) {
+      this.state.error = message(error);
+    }
+  }
+
+  async send(payloadId: string, device: DiscoveredDevice): Promise<void> {
+    await this.action("send", { payloadId, device });
+  }
+
+  async openLink(value: string): Promise<void> {
+    try {
+      await this.bridge.request("openLink", { url: safeExternalLink(value) });
+    } catch (error) { this.state.error = message(error); }
+  }
+
+  async itemAction(method: "copyItem" | "shareItem" | "previewItem", index: number): Promise<{ url: string } | undefined> {
+    try {
+      return await this.bridge.request(method, { flowId: this.state.snapshot.flow?.id, index });
+    } catch (error) { this.state.error = message(error); }
+  }
+
+  async action(method: string, params: Record<string, unknown> = {}): Promise<boolean> {
+    this.state.error = "";
+    this.pendingActions++;
+    this.state.busy = true;
+    try {
+      this.apply(await this.bridge.request<ApplicationSnapshot>(method, params, 300_000));
+      return true;
+    } catch (error) {
+      this.state.error = message(error);
+      return false;
+    } finally {
+      this.state.busy = --this.pendingActions > 0;
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.searchTimer);
+    this.unsubscribe();
+    this.bridge.dispose();
+  }
+
+  private receive(event: NativeEvent): void {
+    if ("event" in event) {
+      if (event.event === "back") this.onBack();
+      else {
+        this.state.snapshot.devices = event.detail.devices;
+        this.state.discoveryError = event.detail.error;
+        if (event.detail.devices.length || event.detail.error) this.state.searching = false;
+      }
+    } else this.apply(event);
+  }
+
+  private apply(snapshot: ApplicationSnapshot): void {
+    if (snapshot.revision >= this.state.snapshot.revision) this.state.snapshot = snapshot;
+  }
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

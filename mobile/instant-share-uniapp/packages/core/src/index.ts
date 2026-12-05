@@ -4,6 +4,7 @@
  * Created: 2026-12-05
  */
 export const BRIDGE_VERSION = 1;
+export * from "./application";
 
 export interface NativeStatus {
   available: boolean;

@@ -74,6 +74,19 @@ describe("native bridge lifecycle", () => {
     newBridge.dispose();
   });
 
+  it("unsubscribes a native event listener without affecting other subscribers", () => {
+    const bridge = new NativeBridge();
+    const first = vi.fn();
+    const second = vi.fn();
+    const unsubscribe = bridge.subscribe(first);
+    bridge.subscribe(second);
+    unsubscribe();
+    window.SnapGetEvent!({ event: "back" });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+    bridge.dispose();
+  });
+
   it("reports an unavailable browser instead of returning native success", async () => {
     delete window.uni;
     const bridge = new NativeBridge();
