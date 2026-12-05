@@ -3,6 +3,14 @@
 # Author: GPT-6 (Codex)
 # Created: 2026-12-05
 set -uo pipefail
+mode="${1:-android-offline}"
+case "$mode" in
+  resources|android-offline|android-cloud) ;;
+  *)
+    printf 'Usage: doctor.sh [resources|android-offline|android-cloud]\n' >&2
+    exit 2
+    ;;
+esac
 failed=0
 check_command() {
   if command -v "$1" >/dev/null 2>&1; then
@@ -12,35 +20,41 @@ check_command() {
     failed=1
   fi
 }
-check_command node
-check_command pnpm
-check_command java
-check_command adb
-check_command emulator
-if command -v emulator >/dev/null 2>&1; then emulator -list-avds; fi
-if [[ -n "${HBUILDERX_CLI:-}" && -x "$HBUILDERX_CLI" ]]; then
-  printf 'OK   HBUILDERX_CLI\n'
-else
-  printf 'INFO Set HBUILDERX_CLI to HBuilderX executable cli for IDE device running.\n'
-fi
-if [[ -n "${DCLOUD_ANDROID_SDK:-}" && -d "$DCLOUD_ANDROID_SDK" ]]; then
-  printf 'OK   DCLOUD_ANDROID_SDK\n'
-else
-  printf 'MISS Set DCLOUD_ANDROID_SDK to an extracted, matching DCloud offline SDK.\n'
-  failed=1
-fi
-for config_name in DCLOUD_APP_ID DCLOUD_APP_KEY; do
-  if [[ -n "${!config_name:-}" ]]; then
-    printf 'OK   %s configured\n' "$config_name"
+check_config() {
+  if [[ -n "${!1:-}" ]]; then
+    printf 'OK   %s configured\n' "$1"
   else
-    printf 'MISS %s required for native distribution; no value has been invented.\n' "$config_name"
+    printf 'MISS Set %s for %s packaging.\n' "$1" "$mode"
     failed=1
   fi
-done
-if xcodebuild -version >/dev/null 2>&1; then
-  printf 'OK   Xcode\n'
-else
-  printf 'MISS Full Xcode required for iOS builds; Command Line Tools alone are insufficient.\n'
-  failed=1
+}
+printf 'INFO Checking %s prerequisites; this does not build or validate an installable package.\n' "$mode"
+check_command node
+check_command pnpm
+if [[ "$mode" != resources ]]; then
+  if [[ -n "${HBUILDERX_CLI:-}" && -x "$HBUILDERX_CLI" ]]; then
+    printf 'OK   HBUILDERX_CLI\n'
+  else
+    printf 'INFO Set HBUILDERX_CLI to HBuilderX executable cli for IDE device running/packaging.\n'
+  fi
+  check_config DCLOUD_APP_ID
 fi
+if [[ "$mode" == android-offline ]]; then
+  check_command java
+  check_command adb
+  check_command emulator
+  if command -v emulator >/dev/null 2>&1; then emulator -list-avds; fi
+  if [[ -n "${DCLOUD_ANDROID_SDK:-}" && -d "$DCLOUD_ANDROID_SDK" ]]; then
+    printf 'OK   DCLOUD_ANDROID_SDK\n'
+  else
+    printf 'MISS Set DCLOUD_ANDROID_SDK to an extracted, matching DCloud offline SDK.\n'
+    failed=1
+  fi
+  check_config DCLOUD_APP_KEY
+  printf 'INFO Offline AppKey must match the AppID, Android package name and signing certificate SHA1.\n'
+elif [[ "$mode" == android-cloud ]]; then
+  printf 'INFO Cloud packaging uses HBuilderX/DCloud account, package and signing configuration; local offline SDK/AppKey are not checked.\n'
+  printf 'INFO Native plugin support on this packaging route remains unverified.\n'
+fi
+printf 'SKIP iOS toolchain, builds and tests are deferred until after Vant.\n'
 exit "$failed"

@@ -77,7 +77,7 @@ tests/                协议兼容和状态机测试
 
 | 脚本 | 用途 |
 | --- | --- |
-| `doctor.sh` | 默认只检查当前 Android 路线的环境；iOS 阶段再显式检查 Xcode，缺少 iOS 工具链不阻塞 Android |
+| `doctor.sh` | 默认检查 Android 离线打包环境；支持 `resources` / `android-cloud` 模式，按路线检查 SDK 和 AppID / AppKey；当前跳过 iOS，iOS 阶段再补工具链检查 |
 | `dev.sh` | 启动本地 Vue UI 开发环境；功能阶段不依赖 Vant |
 | `debug-android.sh` | 优先选择或启动 Android AVD，等待设备可用；构建/连接包含原生插件的调试基座，运行 App 并输出日志；支持指定 AVD 或 ADB 设备及真机 |
 | `build.sh` | 构建本地 Vue UI 资源与 uni-app App 资源，校验资源路径和插件配置；Vant 阶段纳入组件与主题资源 |
@@ -86,6 +86,8 @@ tests/                协议兼容和状态机测试
 | `package-ios.sh` | Vant 之后的 iOS 阶段提供：原生工程归档及导出 IPA，包含 Share Extension，检查签名与 entitlements |
 
 Web 资源构建成功不代表 APK/AAB 已生成。Android 原生发行构建优先走本地 SDK / Gradle 工程；第一阶段核实所选插件在该路径可用。HBuilderX、DCloud SDK、签名材料和产物目录通过参数/环境变量配置，不能在脚本里写死本机路径，也不上传密钥。打包脚本不自动提交应用商店。
+
+AppID 是 DCloud 应用标识，离线 AppKey 是本地 SDK 配置项，Android 需匹配 AppID、包名和签名 SHA1；二者不是业务传输接口的凭据。资源构建不要求离线 AppKey；若选择云打包，也不应要求本地离线 SDK / AppKey，需另行验证其账号、签名和原生插件流程。用途与模式区别见 [README](../README.md)。
 
 ## 6. 实施顺序与验收
 

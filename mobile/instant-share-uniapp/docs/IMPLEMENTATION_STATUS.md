@@ -11,7 +11,7 @@ Created: 2026-12-05
 
 - 本机有 HBuilderX 5.34、Java 17、Android SDK 36 / 37、Build Tools 36.0.0、ADB、Emulator 和 AVD `Medium_Phone_API_37.0`。
 - 当前只有 Xcode Command Line Tools，没有可用的完整 Xcode；iOS 工具链、构建和测试已排到 Vant 之后，不阻塞当前 Android 开发。
-- 尚未找到已配置的本项目 DCloud 离线 SDK、App ID / AppKey 或发行签名材料。原生构建需要真实配置，不伪造凭据或把编译资源标为安装包。
+- 尚未找到已配置的本项目 DCloud 离线 SDK、AppID / 离线 AppKey 或发行签名材料；这些是当前本地离线打包路线的缺项，不是资源构建或所有打包路线的共同前置条件。AppID / AppKey 用于 DCloud 工具链与 SDK 配置，不是 PC 业务传输 API 凭据。
 
 ## 任务与验证
 
@@ -37,7 +37,8 @@ Created: 2026-12-05
 - `pnpm build` 成功产出 `dist/ui`、内置 HTML / JS / CSS 和 `apps/mobile/dist/build/app`，包含 nvue 页面资源；这不代表 APK 已生成。
 - 官方 WebView SDK 1.5.8 已内置，代码正文与上游下载内容的 SHA-256 一致，运行时无需 CDN。
 - 类型检查覆盖 UI、Core 和测试；nvue 容器由 uni-app 资源编译检查，尚未经手机运行验证。
-- `pnpm run doctor` 会因缺少离线 SDK、App ID / AppKey 和完整 Xcode 返回失败，并输出各自缺项；需带 `run`，避免与 pnpm 11 自带的 `doctor` 命令冲突。
+- `pnpm run doctor` 默认诊断 Android 离线打包环境，缺少离线 SDK、AppID / AppKey 时返回失败；`resources` 模式只检查 Node/pnpm，`android-cloud` 模式不要求本地离线 SDK / AppKey。当前所有模式都跳过 iOS，不再因缺完整 Xcode 阻塞 Android；需带 `run`，避免与 pnpm 11 自带的 `doctor` 命令冲突。配置检查不代替安装包与插件验证。
+- 诊断调整已通过 Bash 语法检查与 5 组分支检查：资源模式、离线缺项、云端缺项、云端已配置 AppID、非法模式；在项目目录执行 `pnpm run doctor resources` 返回成功，未执行 iOS 构建或测试。
 - Vitest 配置在 Vite 最终配置阶段连接一个不监听端口的 HTTP server，避免 Vite 5.2 在纯测试中尝试监听热更新端口；40 项测试在沙箱内通过，无端口权限错误。
 
 ## 原生协议验证

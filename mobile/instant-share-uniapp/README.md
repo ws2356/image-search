@@ -14,6 +14,7 @@ uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue 页面 + 原生能力。实�
 ```bash
 pnpm install --frozen-lockfile
 pnpm run doctor
+pnpm run doctor resources
 pnpm dev
 pnpm typecheck
 pnpm test
@@ -39,7 +40,13 @@ uni-app 编译依赖固定为 `3.0.0-alpha-5020720260921001`，Vue 3.4.21、Vite
 
 ## 原生环境
 
-Android 需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud App ID / AppKey。通过环境变量配置 `ANDROID_HOME`、`DCLOUD_ANDROID_SDK`、`DCLOUD_APP_ID`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI`；不把签名材料或机器路径提交到仓库。
+`pnpm run doctor` 默认检查当前选定的 Android 本地离线打包路线。`pnpm run doctor resources` 只检查 Node/pnpm，不要求 DCloud 配置或原生工具链；`pnpm run doctor android-cloud` 检查云打包相关配置，不要求本地离线 SDK / AppKey。所有模式都暂时跳过 iOS；诊断通过只表示所列前置条件存在，不代表原生插件或打包已验证。
+
+Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。通过环境变量配置 `ANDROID_HOME`、`DCLOUD_ANDROID_SDK`、`DCLOUD_APP_ID`、`DCLOUD_APP_KEY`、`HBUILDERX_CLI`；诊断目前只检查配置存在，原生工程接入时还需落实配置注入并验证包名、签名与 AppKey 匹配。不把签名材料或机器路径提交到仓库。
+
+AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置在原生 SDK 中，要求 AppID、包名和签名证书 SHA1 与申请信息一致。它们用于 DCloud 工具链和 SDK 配置，不是 SnapGet 传输 API 的凭据；业务仍通过局域网直连 PC。申请标识/密钥或使用云打包涉及 DCloud 平台，但不能因此推断文件传输经过 DCloud，也不能据此承诺整个 SDK 完全没有联网行为。普通资源构建和现有 JVM 协议测试不需要离线 AppKey。
+
+云打包是另一条由 HBuilderX 提交到 DCloud 服务生成安装包的路线，不能把本地离线 SDK / AppKey 当作其前置条件。本项目仍优先验证本地离线打包，云打包及原生插件兼容性尚未验证。以上区分于 2026-12-05 核对官方文档：[AppID 使用说明](https://uniapp.dcloud.io/dev/app/introduction.html)、[离线 AppKey 配置](https://nativesupport.dcloud.net.cn/AppDocs/usesdk/appkey.html)、[云端与离线发行入口](https://uniapp.dcloud.net.cn/quickstart)。
 
 iOS 工具链配置、原生接入、构建和测试统一安排在 Vant 之后，届时配置完整 Xcode、对应 DCloud SDK 和签名；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
 
