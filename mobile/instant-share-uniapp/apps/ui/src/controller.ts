@@ -80,7 +80,7 @@ export class ApplicationController {
     await this.action("selectContent", { source });
   }
 
-  /** Allow Android Back to dismiss the page's source sheet before leaving the app. */
+  /** Allow Android Back to return from settings or dismiss an open dialog before leaving the app. */
   async setOverlayOpen(open: boolean): Promise<void> {
     try { await this.bridge.request("setOverlayOpen", { open }); }
     catch (error) { this.state.error = message(error); }

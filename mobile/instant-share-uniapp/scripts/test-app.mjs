@@ -131,13 +131,13 @@ async function click(text) {
   if (release) {
     for (const direction of ["none", "up", "down", "down"]) {
       if (direction !== "none") shell("input", "swipe", 500, direction === "up" ? 500 : 1900, 500, direction === "up" ? 1900 : 500, 350);
-      const node = nodes(hierarchy()).find(item => item.text === text && item.clickable === "true" && item.enabled === "true");
+      const node = nodes(hierarchy()).find(item => (item.text === text || item["content-desc"] === text) && item.clickable === "true" && item.enabled === "true");
       if (node && tapNode(node)) return;
     }
     throw new Error(`Visible enabled control: ${text}`);
   }
   await until(() => evaluate(`(() => {
-    const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(text)});
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(text)} || item.getAttribute('aria-label') === ${JSON.stringify(text)});
     if (!button || button.disabled) return false; button.click(); return true;
   })()`), `Enabled button: ${text}`);
 }
@@ -370,15 +370,18 @@ function shareUrl(state, kind, ports) {
 
 async function releaseChecks(ports, control) {
   await until(async () => (await body()).includes("SnapGet cold system share 中文"), "release bridge and cold SEND", 45_000);
-  shell("input", "swipe", 500, 1900, 500, 400, 500);
-  shell("input", "swipe", 500, 1900, 500, 400, 500);
+  assert.ok(!(await body()).includes("已信任的电脑"), "Trust management belongs in settings");
+  assert.ok(!(await body()).includes("或粘贴 SnapGet 分享链接"), "Remove the manual receive link input");
+  await click("设置");
   const existing = nodes(hierarchy());
   const peerIndex = existing.findIndex(node => node.text === "00000000-0000-4000-8000-000000000001");
   if (peerIndex >= 0) {
     const remove = existing.slice(peerIndex + 1).find(node => node.text === "删除本地信任");
     assert.ok(remove && tapNode(remove), "remove only the previous fixture trust");
   }
-  shell("input", "swipe", 500, 400, 500, 2000, 500);
+  await record("release-settings");
+  shell("input", "keyevent", "BACK");
+  await until(async () => (await body()).includes("发送到电脑"), "Android Back returns from settings");
   await record("release-cold-send");
   shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
     "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
@@ -449,10 +452,18 @@ try {
   await connect();
   await until(async () => (await body()).includes("SnapGet cold system share 中文"), "cold SEND");
   assert.ok(!(await body()).includes("当前分享"), "No active transfer must be present before tests");
+  assert.equal(await evaluate("document.querySelector('#share-link')"), null);
+  assert.ok(!(await body()).includes("已信任的电脑"), "Trust management belongs in settings");
+  await click("设置");
+  await until(async () => (await body()).includes("已信任的电脑"), "settings trust list");
   await evaluate(`(() => {
     const peer = [...document.querySelectorAll('article')].find(item => item.textContent.includes('00000000-0000-4000-8000-000000000001'));
     peer?.querySelector('button')?.click();
   })()`);
+  await record("settings-trust-list");
+  shell("input", "keyevent", "BACK");
+  await until(async () => (await body()).includes("发送到电脑"), "Android Back returns from settings");
+  assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Settings must preserve selected content");
   await record("cold-send-and-bridge");
 
   shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
@@ -506,8 +517,9 @@ try {
       await until(async () => (await body()).includes("收到电脑分享链接"), "cold VIEW");
       await click("领取");
     } else {
-      await fill("#share-link", link.toString());
-      await click("领取分享");
+      shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
+      await appForeground();
+      await click("领取");
     }
     if (kind === "partial") {
       await until(async () => (await body()).includes("部分内容接收失败"), "partial receive");
@@ -538,13 +550,16 @@ try {
     await closeChooser();
     await finish();
   }
+  await click("设置");
   await click("删除本地信任");
   await until(async () => (await body()).includes("首次发送时输入电脑显示的 PIN"), "trust removal");
   await record("trust-removed");
+  await click("返回首页");
   const canceledLink = new URL("https://dl.boldman.net/share");
   canceledLink.search = new URLSearchParams({ ips: "192.0.2.1", p: "1", sp: "1", sid: "cancel-host-test", opt: "123456" });
-  await fill("#share-link", canceledLink.toString());
-  await click("领取分享");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", canceledLink.toString());
+  await appForeground();
+  await click("领取");
   await until(async () => (await body()).includes("正在连接电脑"), "pending transfer");
   await click("取消分享");
   await until(() => evaluate("!!document.querySelector('.van-dialog__confirm')"), "cancel confirmation");

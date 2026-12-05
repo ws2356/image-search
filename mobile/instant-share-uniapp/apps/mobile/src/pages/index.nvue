@@ -97,7 +97,7 @@ export default {
             this.scanning = false;
             this.reply(id, false, {
               code: "CAMERA_DENIED",
-              message: "相机权限未开启。请在系统设置中允许 SnapGet 使用相机，或粘贴电脑分享链接。",
+              message: "相机权限未开启。请在系统设置中允许 SnapGet 使用相机后重试。",
             });
             return;
           }

@@ -11,15 +11,16 @@ import { Button as VanButton, Field as VanField, Icon as VanIcon, Loading as Van
 import { htmlPreviewDocument, isTransferActive, receiveSummary, outboundFiles, outboundFileIcon, type ReceivedItem } from "@snapget/core";
 import { NativeBridge } from "./native";
 import { ApplicationController } from "./controller";
+import SettingsPage from "./SettingsPage.vue";
 
 const controller = new ApplicationController(new NativeBridge());
 const state = controller.state;
 const flow = computed(() => state.snapshot.flow);
 const summary = computed(() => receiveSummary(flow.value?.items ?? []));
 const pin = ref("");
-const linkInput = ref("");
 const selectedDevice = ref("");
 const sourcePickerOpen = ref(false);
+const settingsOpen = ref(false);
 const sources = [
   { name: "从相册选照片", source: "photos" as const },
   { name: "从文件 App 选文件", source: "files" as const },
@@ -34,7 +35,7 @@ const active = computed(() => isTransferActive(flow.value));
 const flowIcons: Record<string, string> = { completed: "passed", partial: "warning-o", failed: "close", canceled: "revoke" };
 const flowIcon = computed(() => flowIcons[flow.value?.phase ?? ""] ?? "exchange");
 const percent = (completed: number, total: number) => total > 0 ? Math.min(100, Math.round(completed / total * 100)) : 0;
-watch(sourcePickerOpen, (open) => { void controller.setOverlayOpen(open); });
+watch([sourcePickerOpen, settingsOpen, dialogOpen], (open) => { void controller.setOverlayOpen(open.some(Boolean)); });
 
 async function refresh() {
   await controller.connect();
@@ -92,6 +93,7 @@ function size(bytes: number) {
 controller.onBack = () => {
   if (sourcePickerOpen.value) { sourcePickerOpen.value = false; return; }
   if (dialogOpen.value) return;
+  if (settingsOpen.value) { settingsOpen.value = false; return; }
   if (active.value) void cancel();
   else if (flow.value) void finish();
 };
@@ -107,10 +109,11 @@ onUnmounted(() => {
 
 <template>
   <main>
-    <header class="brand">
+    <header v-if="!settingsOpen" class="brand">
       <span class="brand-mark" aria-hidden="true"><VanIcon name="exchange" /></span>
-      <div><h1>SnapGet</h1><p>手机与电脑，直接分享</p></div>
+      <div class="brand-copy"><h1>SnapGet</h1><p>手机与电脑，直接分享</p></div>
       <VanTag plain type="primary">局域网</VanTag>
+      <VanButton class="settings-button" icon="setting-o" aria-label="设置" :disabled="!!flow || state.busy" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
       请在 SnapGet Android App 中使用。浏览器可预览页面。
@@ -121,7 +124,8 @@ onUnmounted(() => {
       <p>{{ state.snapshot.entryError }}</p>
       <VanButton size="small" plain @click="controller.action('clearError')">知道了</VanButton>
     </section>
-    <section v-if="flow" class="flow" aria-label="当前分享">
+    <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
+    <section v-else-if="flow" class="flow" aria-label="当前分享">
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>
         <h2>{{ phases[flow.phase] }}</h2>
@@ -190,10 +194,6 @@ onUnmounted(() => {
       <section class="card" aria-label="接收电脑分享">
         <h2>接收电脑分享</h2><p class="muted">扫描电脑二维码，即可领取内容。</p>
         <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy" @click="controller.scan()">扫描二维码</VanButton>
-        <form class="link-form" @submit.prevent="controller.receiveLink(linkInput)">
-          <VanField id="share-link" v-model="linkInput" type="url" required label="或粘贴 SnapGet 分享链接" label-align="top" placeholder="https://dl.boldman.net/share?…" />
-          <VanButton block plain type="primary" native-type="submit" :disabled="!state.available || state.busy || !linkInput.trim()">领取分享</VanButton>
-        </form>
         <article v-for="link in state.snapshot.links" :key="link" class="pending-link">
           <p>收到电脑分享链接</p>
           <div class="item-actions">
@@ -233,15 +233,6 @@ onUnmounted(() => {
           <span>{{ device.name }} · {{ device.hosts.join("、") }}</span>
         </label>
         <VanButton block type="primary" icon="exchange" :disabled="!payload || !state.snapshot.devices.some(device => device.id === selectedDevice) || state.busy" @click="send">发送到选中的电脑</VanButton>
-      </section>
-      <section class="card" aria-label="信任设备">
-        <div class="search-heading"><h2>已信任的电脑</h2><VanTag plain>{{ state.snapshot.peers.length }} 台</VanTag></div>
-        <p v-if="!state.snapshot.peers.length" class="muted">首次发送时输入电脑显示的 PIN，之后可免输 PIN 分享。</p>
-        <article v-for="peer in state.snapshot.peers" :key="peer.deviceId" class="peer">
-          <div class="item-heading"><span class="file-icon" aria-hidden="true"><VanIcon name="desktop-o" /></span><div class="item-title"><h3>{{ peer.name }}</h3><p class="mono muted">{{ peer.deviceId }}</p></div></div>
-          <VanButton size="small" plain type="danger" @click="controller.action('forget', { deviceId: peer.deviceId })">删除本地信任</VanButton>
-        </article>
-        <p v-if="state.snapshot.peers.length" class="muted footnote">删除后，下次向这台电脑发送时需要重新验证 PIN。</p>
       </section>
       <footer><VanIcon name="shield-o" aria-hidden="true" /> 内容通过局域网直接传输，无需账号。</footer>
     </template>

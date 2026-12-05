@@ -14,7 +14,11 @@ h3 { font-size: var(--sg-text-body); font-weight: 700; }
 p + p { margin-top: var(--sg-space-2); }
 .brand { display: flex; align-items: center; gap: var(--sg-space-3); padding: var(--sg-space-4) 0 var(--sg-space-5); }
 .brand p { color: var(--sg-muted); font-size: var(--sg-text-small); margin-top: var(--sg-space-1); }
-.brand > .van-tag { margin-left: auto; white-space: nowrap; }
+.brand-copy { flex: 1; min-width: 0; }
+.brand > .van-tag { white-space: nowrap; flex-shrink: 0; }
+.settings-button { width: 44px; min-width: 44px; padding: 0; border: 0; background: transparent; color: var(--sg-text); font-size: var(--sg-text-title); }
+.settings-heading { display: flex; align-items: center; gap: var(--sg-space-4); padding: var(--sg-space-4) 0 var(--sg-space-5); }
+.settings-heading h1 { font-size: var(--sg-text-title); letter-spacing: normal; }
 .brand-mark { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: var(--sg-radius-small); background: var(--sg-primary); color: var(--sg-surface); font-size: var(--sg-text-display); }
 .card { background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: var(--sg-radius-card); padding: var(--sg-space-5); margin-bottom: var(--sg-space-4); box-shadow: var(--sg-shadow); }
 .card > .van-button--block { margin-top: var(--sg-space-4); }
@@ -25,8 +29,6 @@ p + p { margin-top: var(--sg-space-2); }
 .welcome > .section-icon { margin-bottom: var(--sg-space-3); }
 .welcome-step { display: flex; align-items: flex-start; gap: var(--sg-space-3); margin-top: var(--sg-space-4); }
 .welcome-step > .van-icon { color: var(--sg-primary); font-size: var(--sg-text-title); margin-top: var(--sg-space-1); }
-.link-form { border-top: 1px solid var(--sg-border); margin-top: var(--sg-space-5); padding-top: var(--sg-space-3); }
-.link-form .van-field { padding: var(--sg-space-2) 0 var(--sg-space-4); }
 .van-field__control { background: var(--sg-background); border: 1px solid var(--sg-border); border-radius: var(--sg-radius-small); padding: var(--sg-space-3); }
 .van-field__control:focus { border-color: var(--sg-primary); }
 .pending-link { margin-top: var(--sg-space-4); padding: var(--sg-space-4); border-radius: var(--sg-radius-small); background: var(--sg-primary-soft); }
