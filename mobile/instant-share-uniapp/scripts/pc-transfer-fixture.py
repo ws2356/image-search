@@ -1,0 +1,186 @@
+"""
+Purpose: Exercise unchanged desktop transfer routes with isolated storage and clipboard boundaries.
+Author: GPT-6 (Codex)
+Created: 2026-12-05
+"""
+from __future__ import annotations
+
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import sys
+import time
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+import urllib.request
+from cryptography.hazmat.primitives import serialization
+
+CONTROL_OUTPUT = sys.stdout
+sys.stdout = sys.stderr
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPOSITORY))
+
+from dt_image_search.identity import generate_identity
+from instant_sharing.delivery import InstantShareDeliveryService
+from instant_sharing.https_bootstrap import InstantShareHTTPServer
+from instant_sharing.https_tls_server import InstantShareTLSServer
+from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
+from instant_sharing.qr_trigger_handler import QRTriggerHandler
+from instant_sharing.session import InstantShareSessionRegistry
+from instant_sharing.transfer_server import TransferHandler
+from instant_sharing.trust_server import TrustSessionRegistry
+from instant_sharing.mdns import DeviceNameAdvertisement, InstantShareBleService, InstantShareMDNSAdvertiser
+
+
+class FileClipboard:
+    """Replace the OS clipboard boundary without changing desktop delivery logic."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def write_text(self, text: str) -> None:
+        with (self.directory / "clipboard.ndjson").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(text, ensure_ascii=False) + "\n")
+
+    def write_image_bytes(self, data: bytes) -> None:
+        (self.directory / "clipboard-image").write_bytes(data)
+
+
+def run(directory: Path) -> None:
+    """Use real registries, orchestration, delivery, QR claiming and HTTP/TLS servers."""
+    control_output = CONTROL_OUTPUT
+    directory.mkdir(parents=True, exist_ok=True)
+    identity = generate_identity(
+        "00000000-0000-4000-8000-000000000001", desktop_name="PC transfer fixture"
+    )
+    (directory / "pc.pem").write_text(identity.certificate_pem, encoding="ascii")
+    peers: dict[str, str] = {}
+    registry = TrustSessionRegistry()
+    sessions = InstantShareSessionRegistry()
+    delivery = InstantShareDeliveryService(
+        clipboard_writer=FileClipboard(directory), downloads_dir=directory / "uploads"
+    )
+    orchestrator = InstantShareReceiverOrchestrator(
+        session_registry=sessions, delivery_service=delivery, trust_session_registry=registry
+    )
+    qr = QRTriggerHandler(trust_session_registry=registry)
+    source = directory / "source.bin"
+    source.write_bytes(bytes(range(256)) * 4096)
+    links = {}
+    for kind, body in {
+        "text": {"type": "text", "content": "PC → Android 中文"},
+        "html": {"type": "html", "content": "<b>hello</b><script>throw 1</script>"},
+        "link": {"type": "link", "content": "https://example.com/?q=snapget"},
+        "file": {"type": "file", "file_path": str(source)},
+        "batch": {"type": "file", "files": [
+            {"file_path": str(source), "filename": "first.bin"},
+            {"file_path": str(source), "filename": "second.bin"},
+        ]},
+        "cancellation": {"type": "file", "file_path": str(source)},
+    }.items():
+        result = qr.handle_trigger(body)
+        stash = qr.get_stash(result["stash_id"])
+        links[kind] = {"sessionId": result["session_id"], "optCode": stash.opt_code}
+    (directory / "links.json").write_text(json.dumps(links), encoding="utf-8")
+
+    latest_pin = {"value": ""}
+
+    def show_pin(pin: str, session_id: str) -> None:
+        (directory / f"pin-{session_id}.txt").write_text(pin, encoding="ascii")
+        latest_pin["value"] = pin
+
+    dependencies = {
+        "trust_session_registry": registry, "session_registry": sessions,
+        "orchestrator": orchestrator,
+        "transfer_handler": TransferHandler(session_registry=sessions, delivery_service=delivery),
+        "qr_trigger_handler": qr, "pin_display_callback": show_pin,
+    }
+    advertised = "--advertise" in sys.argv
+    host = "0.0.0.0" if advertised else "127.0.0.1"
+    http = InstantShareHTTPServer(host=host, port=0, **dependencies)
+    tls = InstantShareTLSServer(host=host, port=0, **dependencies)
+    advertiser = None
+    discovery_name = ""
+    class FixtureControl(BaseHTTPRequestHandler):
+        """Expose test fixture inputs outside the production PC protocol."""
+
+        def do_GET(self) -> None:
+            state = {
+                "httpPort": http.port, "tlsPort": tls.port, "links": links,
+                "deviceId": identity.device_id, "pin": latest_pin["value"],
+                "discoveryName": discovery_name,
+            }
+            body = json.dumps(state).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    control = ThreadingHTTPServer(("127.0.0.1", 0), FixtureControl)
+    threading.Thread(target=control.serve_forever, daemon=True).start()
+    with ExitStack() as stack:
+        stack.enter_context(patch("instant_sharing.https_bootstrap.get_device_certificate_pem",
+                                  return_value=identity.certificate_pem))
+        stack.enter_context(patch("instant_sharing.https_bootstrap.store_peer_certificate",
+                                  side_effect=lambda device_id, pem: peers.update({device_id: pem})))
+        stack.enter_context(patch("instant_sharing.security.load_peer_certificate",
+                                  side_effect=peers.get))
+        stack.enter_context(patch("instant_sharing.https_tls_server.get_device_certificate_pem",
+                                  return_value=identity.certificate_pem))
+        stack.enter_context(patch("instant_sharing.https_tls_server.get_device_private_key_pem",
+                                  return_value=identity.private_key.private_bytes(
+                                      serialization.Encoding.PEM,
+                                      serialization.PrivateFormat.TraditionalOpenSSL,
+                                      serialization.NoEncryption(),
+                                  ).decode("ascii")))
+        try:
+            http.start()
+            tls.start()
+            if advertised:
+                discovery_name = f"SnapGet test {control.server_port}"
+                advertiser = InstantShareMDNSAdvertiser(
+                    ble_service=InstantShareBleService(
+                        device_name_provider=lambda: DeviceNameAdvertisement(discovery_name, identity.device_id),
+                        bootstrap_handler=lambda _config: None,
+                    ),
+                    desktop_name=discovery_name, port=http.port, tls_port=tls.port,
+                )
+                if not advertiser.start():
+                    raise RuntimeError("PC fixture mDNS advertisement failed")
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{http.port}/api/instant-share/v1/ping", timeout=1
+                    ):
+                        break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+            print(f"READY {http.port} {tls.port} {control.server_port}", file=control_output, flush=True)
+            (directory / "endpoints.json").write_text(json.dumps({
+                "httpPort": http.port, "tlsPort": tls.port, "controlPort": control.server_port,
+            }), encoding="utf-8")
+            sys.stdin.readline()
+        finally:
+            http.stop()
+            tls.stop()
+            if advertiser is not None:
+                advertiser.stop()
+            control.shutdown()
+            control.server_close()
+            for link in links.values():
+                session = registry.get_session(link["sessionId"])
+                if session is not None:
+                    qr._cancel_timer(session.stash_id)
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]))

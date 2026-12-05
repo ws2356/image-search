@@ -16,6 +16,7 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
@@ -35,11 +36,16 @@ public final class PinnedPeer implements X509TrustManager {
 
     /** Apply this pin to one connection; never change global TLS or hostname defaults. */
     public void configure(HttpsURLConnection connection) throws GeneralSecurityException {
-        SSLContext context = SSLContext.getInstance("TLS");
-        context.init(new KeyManager[0], new TrustManager[]{this}, new SecureRandom());
-        connection.setSSLSocketFactory(context.getSocketFactory());
+        connection.setSSLSocketFactory(socketFactory());
         connection.setHostnameVerifier((hostname, session) -> matchesSession(session));
         connection.setInstanceFollowRedirects(false);
+    }
+
+    /** Share the same per-peer policy with a TLS-only reachability check before uploading. */
+    public SSLSocketFactory socketFactory() throws GeneralSecurityException {
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(new KeyManager[0], new TrustManager[]{this}, new SecureRandom());
+        return context.getSocketFactory();
     }
 
     @Override

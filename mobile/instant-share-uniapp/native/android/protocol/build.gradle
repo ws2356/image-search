@@ -14,12 +14,15 @@ java {
 
 dependencies {
     api project(':security')
-    implementation 'com.google.code.gson:gson:2.11.0'
+    api 'com.google.code.gson:gson:2.11.0'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
 
 tasks.named('test', Test) {
+    inputs.files(rootProject.file('../../scripts/pc-trust-fixture.py'),
+        rootProject.file('../../scripts/pc-transfer-fixture.py'))
+    inputs.files(fileTree(dir: rootProject.file('../../../../instant_sharing'), include: '**/*.py'))
     useJUnitPlatform()
     systemProperty 'snapget.repository', rootProject.projectDir.toPath().resolve('../../../..').normalize().toString()
     systemProperty 'snapget.python', System.getenv('SNAPGET_PC_PYTHON') ?: '.venv/bin/python'

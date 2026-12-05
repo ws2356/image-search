@@ -161,6 +161,13 @@ public final class TrustSessionClient implements AutoCloseable {
         return certificate;
     }
 
+    /** Return the address that completed the authenticated trust exchange. */
+    public synchronized String selectedHost() throws IOException {
+        requireOpen();
+        if (selectedHost == null) throw new IOException("Complete the handshake first");
+        return selectedHost;
+    }
+
     /** Interrupt active I/O and wipe ephemeral session keys after their owning flow ends. */
     @Override
     public void close() {
