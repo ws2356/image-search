@@ -42,6 +42,7 @@ Created: 2026-12-05
 - 类型检查覆盖 UI、Core 和测试；nvue 容器由 uni-app 资源编译检查，尚未经手机运行验证。
 - `pnpm run doctor` 默认诊断 Android 离线打包环境，读取 manifest 中的 AppID / 包名，缺少离线 SDK / AppKey 时返回失败；`resources` 模式只检查 Node/pnpm，`android-cloud` 模式不要求本地离线 SDK / AppKey。当前所有模式都跳过 iOS，不再因缺完整 Xcode 阻塞 Android；需带 `run`，避免与 pnpm 11 自带的 `doctor` 命令冲突。配置检查不代替安装包与插件验证。
 - 诊断调整已通过 Bash 语法检查，以及资源模式、离线缺项、云端配置、环境 AppID 一致/冲突、非法模式的分支检查；未执行 iOS 构建或测试。
+- 注册 AppID 后的构建发现编译器默认加入 uni统计，已通过 manifest 根节点 `uniStatistics.enable: false` 显式关闭；重新执行 `pnpm build` 通过，产物 manifest 中 AppID、`plus.distribute.google.packagename` 与关闭统计配置正确，`app-service.js` 不再包含 uni统计日志标记和统计采集域名。尚未以此证明原生 SDK 完全没有联网行为。
 - Vitest 配置在 Vite 最终配置阶段连接一个不监听端口的 HTTP server，避免 Vite 5.2 在纯测试中尝试监听热更新端口；40 项测试在沙箱内通过，无端口权限错误。
 
 ## 原生协议验证

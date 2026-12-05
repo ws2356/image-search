@@ -46,6 +46,8 @@ Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版
 
 AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置在原生 SDK 中，要求 AppID、包名和签名证书 SHA1 与申请信息一致。它们用于 DCloud 工具链和 SDK 配置，不是 SnapGet 传输 API 的凭据；业务仍通过局域网直连 PC。申请标识/密钥或使用云打包涉及 DCloud 平台，但不能因此推断文件传输经过 DCloud，也不能据此承诺整个 SDK 完全没有联网行为。普通资源构建和现有 JVM 协议测试不需要离线 AppKey。
 
+已在 manifest 根节点显式设置 `uniStatistics.enable: false`，关闭本项目不需要的 uni统计；注册 AppID 不代表需要开启统计服务。该配置仅针对 uni统计，不代替原生 SDK 的联网行为验证。配置方式见 [uni统计官方说明](https://uniapp.dcloud.net.cn/uni-stat-public)。
+
 云打包是另一条由 HBuilderX 提交到 DCloud 服务生成安装包的路线，不能把本地离线 SDK / AppKey 当作其前置条件。本项目仍优先验证本地离线打包，云打包及原生插件兼容性尚未验证。以上区分于 2026-12-05 核对官方文档：[AppID 使用说明](https://uniapp.dcloud.io/dev/app/introduction.html)、[离线 AppKey 配置](https://nativesupport.dcloud.net.cn/AppDocs/usesdk/appkey.html)、[云端与离线发行入口](https://uniapp.dcloud.net.cn/quickstart)。
 
 iOS 工具链配置、原生接入、构建和测试统一安排在 Vant 之后，届时配置完整 Xcode、对应 DCloud SDK 和签名；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
