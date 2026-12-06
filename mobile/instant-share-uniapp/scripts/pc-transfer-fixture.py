@@ -29,7 +29,7 @@ from instant_sharing.delivery import InstantShareDeliveryService
 from instant_sharing.https_bootstrap import InstantShareHTTPServer
 from instant_sharing.https_bootstrap import _build_app as build_http_app
 from instant_sharing.contracts import FEATURES_PATH, TRUST_HANDSHAKE_PATH
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from instant_sharing.https_tls_server import InstantShareTLSServer, _build_tls_app as build_tls_app
 from instant_sharing.contracts import TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH
 from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
@@ -195,7 +195,19 @@ def run(directory: Path) -> None:
                 if mode == "invalid":
                     return JSONResponse({"features": {"mobile_to_pc.file_upload": "true"}})
                 if mode == "delayed":
-                    await asyncio.sleep(5)
+                    response = await call_next(request)
+
+                    async def delayed_body():
+                        while feature_mode["value"] == "delayed":
+                            yield b" "
+                            await asyncio.sleep(0.5)
+                        async for chunk in response.body_iterator:
+                            yield chunk
+
+                    return StreamingResponse(
+                        delayed_body(), status_code=response.status_code,
+                        media_type="application/json", headers={"Cache-Control": "no-store"},
+                    )
             return await call_next(request)
 
         return app

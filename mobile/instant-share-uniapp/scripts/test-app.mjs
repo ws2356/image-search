@@ -372,7 +372,8 @@ async function featureChecks(control) {
   await click("取消分享");
   await click("确认");
   await until(async () => (await body()).includes("分享已取消"), "cancel feature query");
-  await pause(5500);
+  await featureState("supported");
+  await pause(1500);
   assert.ok((await body()).includes("分享已取消"), "Late success must not restart a canceled send");
   const afterCancel = await featureState();
   assert.equal(afterCancel.handshakes, beforeCancel.handshakes);
