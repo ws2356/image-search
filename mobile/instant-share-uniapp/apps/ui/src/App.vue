@@ -36,6 +36,7 @@ const flowIcons: Record<string, string> = { completed: "passed", partial: "warni
 const flowIcon = computed(() => flowIcons[flow.value?.phase ?? ""] ?? "exchange");
 const percent = (completed: number, total: number) => total > 0 ? Math.min(100, Math.round(completed / total * 100)) : 0;
 watch([sourcePickerOpen, settingsOpen, dialogOpen], (open) => { void controller.setOverlayOpen(open.some(Boolean)); });
+watch(() => flow.value?.id, () => { pin.value = ""; previews.value = {}; });
 
 async function refresh() {
   await controller.connect();
@@ -67,8 +68,6 @@ async function confirm(title: string, message: string) {
 }
 async function finish() {
   if (flow.value) await controller.action("finish", { flowId: flow.value.id });
-  pin.value = "";
-  previews.value = {};
 }
 async function retrySend() {
   const current = flow.value;
@@ -234,7 +233,6 @@ onUnmounted(() => {
         </label>
         <VanButton block type="primary" icon="exchange" :disabled="!payload || !state.snapshot.devices.some(device => device.id === selectedDevice) || state.busy" @click="send">发送到选中的电脑</VanButton>
       </section>
-      <footer><VanIcon name="shield-o" aria-hidden="true" /> 内容通过局域网直接传输，无需账号。</footer>
     </template>
     <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="选择发送内容" cancel-text="取消" close-on-click-action safe-area-inset-bottom @select="selectContent" />
   </main>

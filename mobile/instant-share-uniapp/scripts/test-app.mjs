@@ -159,8 +159,11 @@ async function record(name) {
   console.log(`PASS ${name}`);
 }
 async function finish() {
-  await click("完成并返回");
-  await until(async () => !(await body()).includes("完成并返回"), "return home");
+  if ((await body()).includes("完成并返回")) await click("完成并返回");
+  await until(async () => {
+    const text = await body();
+    return text.includes("发送到电脑") && !text.includes("完成并返回");
+  }, "return home");
 }
 async function closeChooser() {
   await until(() => /(?:topResumedActivity|mResumedActivity).*?(?:ChooserActivity|ResolverActivity)/.test(
@@ -404,6 +407,16 @@ async function releaseChecks(ports, control) {
   await until(async () => (await body()).includes("分享完成"), "release signed text transfer");
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
   await record("release-pin-send");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.SEND",
+    "-t", "text/plain", "--es", "android.intent.extra.TEXT", "SnapGet warm share after completion");
+  await appForeground();
+  await until(async () => {
+    const text = await body();
+    return text.includes("SnapGet warm share after completion") && !text.includes("完成并返回");
+  }, "release new system share leaves completed page");
+  await sendSelected();
+  assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet warm share after completion"));
+  await record("release-send-after-completion");
   await finish();
   await inputChecks();
   for (const kind of ["text", "image", "mixed"]) {
@@ -486,12 +499,13 @@ try {
   await until(async () => (await body()).includes("分享完成"), "text delivered");
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
   await record("pin-send");
-  await finish();
 
   for (const count of [1, 2]) {
     shell("am", "start", "-n", fixtureComponent, "--ei", "images", count);
     await appForeground();
     await until(async () => (await body()).includes(`${count} 张图片`), `warm SEND images ${count}`);
+    assert.ok(!(await body()).includes("完成并返回"), "A new system share must return from the completed page");
+    assert.equal(await evaluate("document.querySelectorAll('input[name=payload]').length"), 1, "The old sent payload must be removed");
     assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Incoming images must auto-fill selected content");
     await until(() => evaluate(`document.querySelectorAll('.outbound-files img').length === ${count} && [...document.querySelectorAll('.outbound-files img')].every(image => image.complete && image.naturalWidth > 0)`), "incoming image thumbnails");
     await click("重新搜索电脑");
@@ -504,7 +518,7 @@ try {
     for (const filename of received) assert.deepEqual(readFileSync(join(directory, "uploads", filename)),
       readFileSync(join(directory, "pixel.png")), "PC image bytes");
     await record(`trusted-send-${count}-images`);
-    await finish();
+    if (count === 2) await finish();
   }
   await inputChecks();
   for (const kind of ["text", "html", "link", "image", "file", "mixed", "partial"]) {

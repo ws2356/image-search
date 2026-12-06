@@ -36,8 +36,10 @@ describe("application snapshot ownership", () => {
     const second = { id: "second", type: "file" as const, files: [], ignored: 0 };
     window.SnapGetEvent!({ ...empty(1), inbox: [first] });
     expect(controller.state.selectedPayloadId).toBe("first");
+    controller.state.error = "Previous transfer failed";
     window.SnapGetEvent!({ ...empty(2), inbox: [first, second] });
     expect(controller.state.selectedPayloadId).toBe("second");
+    expect(controller.state.error).toBe("");
     controller.state.selectedPayloadId = "first";
     window.SnapGetEvent!({ ...empty(3), inbox: [first, second] });
     expect(controller.state.selectedPayloadId).toBe("first");

@@ -134,7 +134,10 @@ export class ApplicationController {
     if (snapshot.revision < this.state.snapshot.revision) return;
     const previousIds = new Set(this.state.snapshot.inbox.map((payload) => payload.id));
     const newest = snapshot.inbox.filter((payload) => !previousIds.has(payload.id)).at(-1);
-    if (newest) this.state.selectedPayloadId = newest.id;
+    if (newest) {
+      this.state.selectedPayloadId = newest.id;
+      this.state.error = "";
+    }
     else if (!snapshot.inbox.some((payload) => payload.id === this.state.selectedPayloadId)) {
       this.state.selectedPayloadId = snapshot.inbox.at(-1)?.id ?? "";
     }

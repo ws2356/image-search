@@ -34,19 +34,22 @@ public final class SnapGetEntry extends Activity {
         ENTRIES.execute(() -> {
             try {
                 SessionController controller = SessionController.get(getApplicationContext());
-                controller.shares.accept(intent);
-                runOnUiThread(() -> {
+                controller.accept(intent, result -> runOnUiThread(() -> {
                     Intent launch = new Intent(this, io.dcloud.PandoraEntry.class);
                     launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     startActivity(launch);
                     finish();
-                });
+                }), this::fail);
             } catch (Exception exception) {
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "无法初始化 SnapGet：" + exception.getMessage(), Toast.LENGTH_LONG).show();
-                    finish();
-                });
+                fail(exception);
             }
+        });
+    }
+
+    private void fail(Exception exception) {
+        runOnUiThread(() -> {
+            Toast.makeText(this, "无法初始化 SnapGet：" + exception.getMessage(), Toast.LENGTH_LONG).show();
+            finish();
         });
     }
 }

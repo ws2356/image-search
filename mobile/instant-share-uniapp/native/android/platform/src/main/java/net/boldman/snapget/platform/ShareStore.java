@@ -48,9 +48,9 @@ public final class ShareStore {
             .scheduleAtFixedRate(this::pruneExpired, 1, 1, java.util.concurrent.TimeUnit.HOURS);
     }
 
-    /** Stage before the sending activity's temporary URI grant expires. */
+    /** Stage granted input and report whether a new outbound payload is ready. */
     @SuppressWarnings("deprecation")
-    public void accept(Intent intent) {
+    public boolean accept(Intent intent) {
         List<String> stagedHandles = new ArrayList<>();
         try {
             if (Intent.ACTION_VIEW.equals(intent.getAction())) {
@@ -62,10 +62,10 @@ public final class ShareStore {
                         pendingLinks.add(uri.toString());
                     }
                 }
-                return;
+                return false;
             }
             if (!Intent.ACTION_SEND.equals(intent.getAction()) &&
-                !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return;
+                !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return false;
             synchronized (this) {
                 if (inbox.size() >= 10) throw new IllegalStateException("待发送分享过多，请先处理现有分享。");
             }
@@ -123,11 +123,13 @@ public final class ShareStore {
                 inbox.put(payload.get("id").getAsString(), payload);
                 entryError = "";
             }
+            return true;
         } catch (Exception exception) {
             stagedHandles.forEach(this::remove);
             synchronized (this) {
                 entryError = exception.getMessage() == null ? "无法读取系统分享，请重新分享并授予读取权限。" : exception.getMessage();
             }
+            return false;
         }
     }
 

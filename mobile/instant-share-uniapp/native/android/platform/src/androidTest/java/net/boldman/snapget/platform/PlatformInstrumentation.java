@@ -171,6 +171,13 @@ public final class PlatformInstrumentation extends Instrumentation {
             snapshot = controller.snapshot();
         }
         check(snapshot.has("flow"), "Flow must become observable before network completes");
+        JsonObject queued = accept(controller, new Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "queued during connection"));
+        check(queued.getAsJsonObject("flow").get("id").equals(snapshot.getAsJsonObject("flow").get("id")),
+            "Incoming content must not replace an active connection");
+        check("connecting".equals(queued.getAsJsonObject("flow").get("phase").getAsString()),
+            "Incoming content must be staged before the active network request finishes");
+        check(queued.getAsJsonArray("inbox").size() == 2, "The active payload and new content must remain available");
         JsonObject cancel = new JsonObject();
         cancel.addProperty("flowId", snapshot.getAsJsonObject("flow").get("id").getAsString());
         CompletableFuture<JsonObject> canceled = new CompletableFuture<>();
@@ -183,6 +190,9 @@ public final class PlatformInstrumentation extends Instrumentation {
         CompletableFuture<JsonObject> finished = new CompletableFuture<>();
         controller.request("finish", cancel, finished::complete, finished::completeExceptionally);
         check(!finished.get(5, TimeUnit.SECONDS).has("flow"), "Finished flow must be released");
+        JsonObject dismiss = new JsonObject();
+        dismiss.addProperty("id", queued.getAsJsonArray("inbox").get(1).getAsJsonObject().get("id").getAsString());
+        request(controller, "dismiss", dismiss);
     }
 
     private void transfers(String fixtureUrl) throws Exception {
@@ -201,9 +211,12 @@ public final class PlatformInstrumentation extends Instrumentation {
         hosts.add("127.0.0.1");
         endpoint.add("hosts", hosts);
         for (int attempt = 0; attempt < 2; attempt++) {
-            controller.shares.accept(new Intent(Intent.ACTION_SEND).setType("text/plain")
+            JsonObject ready = accept(controller, new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Android device → PC " + attempt));
-            JsonObject payload = controller.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
+            check(!ready.has("flow"), "A new share must leave a completed flow without an explicit finish");
+            check(ready.getAsJsonArray("inbox").size() == 1, "Only the new share must remain after finishing the old send");
+            JsonObject payload = ready.getAsJsonArray("inbox").get(0).getAsJsonObject();
+            check(payload.get("text").getAsString().endsWith(" " + attempt), "The pending payload must be the new share");
             JsonObject send = new JsonObject();
             send.add("device", endpoint);
             send.addProperty("payloadId", payload.get("id").getAsString());
@@ -211,6 +224,13 @@ public final class PlatformInstrumentation extends Instrumentation {
             JsonObject current = state.getAsJsonObject("flow");
             if (attempt == 0) {
                 check("pin".equals(current.get("phase").getAsString()), "First share must request a PIN");
+                JsonObject queued = accept(controller, new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "queued during PIN"));
+                check(queued.getAsJsonObject("flow").equals(current), "A new share must not interrupt active pairing");
+                check(queued.getAsJsonArray("inbox").size() == 2, "Active pairing must keep both pending payloads");
+                JsonObject dismiss = new JsonObject();
+                dismiss.addProperty("id", queued.getAsJsonArray("inbox").get(1).getAsJsonObject().get("id").getAsString());
+                request(controller, "dismiss", dismiss);
                 JsonObject pin = new JsonObject();
                 pin.addProperty("flowId", current.get("id").getAsString());
                 try {
@@ -243,9 +263,19 @@ public final class PlatformInstrumentation extends Instrumentation {
             }
             check("completed".equals(state.getAsJsonObject("flow").get("phase").getAsString()),
                 "Both first share and revisit must complete; revisit must not ask for PIN");
-            JsonObject finish = new JsonObject();
-            finish.addProperty("flowId", state.getAsJsonObject("flow").get("id").getAsString());
-            request(controller, "finish", finish);
+            if (attempt == 0) {
+                JsonObject unchanged = accept(controller, new Intent());
+                check(unchanged.getAsJsonObject("flow").equals(state.getAsJsonObject("flow")),
+                    "Reopening the app without new content must preserve the completed result");
+                JsonObject rejected = accept(controller, new Intent(Intent.ACTION_SEND).setType("video/mp4"));
+                check(rejected.getAsJsonObject("flow").equals(state.getAsJsonObject("flow")),
+                    "An unreadable share must preserve the completed result");
+                check(!rejected.get("entryError").getAsString().isEmpty(), "Rejected input must report its error");
+            } else {
+                JsonObject finish = new JsonObject();
+                finish.addProperty("flowId", state.getAsJsonObject("flow").get("id").getAsString());
+                request(controller, "finish", finish);
+            }
         }
         for (String kind : Arrays.asList("text", "html", "link")) {
             JsonObject inlineLink = fixture.getAsJsonObject("links").getAsJsonObject(kind).deepCopy();
@@ -290,6 +320,12 @@ public final class PlatformInstrumentation extends Instrumentation {
         Bundle progress = new Bundle();
         progress.putString("stream", "PASS: PIN retry, reentry rejection, trusted revisit, inline and batch QR receive against real PC routes\n");
         sendStatus(0, progress);
+    }
+
+    private static JsonObject accept(SessionController controller, Intent intent) throws Exception {
+        CompletableFuture<JsonObject> result = new CompletableFuture<>();
+        controller.accept(intent, result::complete, result::completeExceptionally);
+        return result.get(5, TimeUnit.SECONDS);
     }
 
     private static JsonObject request(SessionController controller, String method, JsonObject params) throws Exception {

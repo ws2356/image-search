@@ -22,7 +22,7 @@ p + p { margin-top: var(--sg-space-2); }
 .brand-mark { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: var(--sg-radius-small); background: var(--sg-primary); color: var(--sg-surface); font-size: var(--sg-text-display); }
 .card { background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: var(--sg-radius-card); padding: var(--sg-space-5); margin-bottom: var(--sg-space-4); box-shadow: var(--sg-shadow); }
 .card > .van-button--block { margin-top: var(--sg-space-4); }
-.muted, .empty-state, footer { color: var(--sg-muted); }
+.muted, .empty-state { color: var(--sg-muted); }
 .mono { font-family: var(--sg-mono); font-size: var(--sg-text-small); }
 .section-icon { color: var(--sg-primary); }
 .welcome { background: var(--sg-primary-soft); border-color: transparent; }
@@ -81,5 +81,4 @@ p + p { margin-top: var(--sg-space-2); }
 iframe { display: block; width: 100%; min-height: 12rem; border: 1px solid var(--sg-border); border-radius: var(--sg-radius-small); margin-top: var(--sg-space-4); background: var(--sg-surface); }
 .results img { display: block; max-width: 100%; max-height: 24rem; min-width: 48px; min-height: 48px; margin: var(--sg-space-4) auto; object-fit: contain; border-radius: var(--sg-radius-small); }
 .van-notice-bar { border-radius: var(--sg-radius-small); margin-bottom: var(--sg-space-4); }
-footer { text-align: center; font-size: var(--sg-text-small); padding: var(--sg-space-3) var(--sg-space-4) var(--sg-space-5); }
 @media (max-width: 360px) { .card { padding: var(--sg-space-4); } .brand > .van-tag { display: none; } }

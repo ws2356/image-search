@@ -32,6 +32,7 @@ public final class SessionController {
     private final TrustRepository trusts;
     public final ShareStore shares;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService inputs = Executors.newSingleThreadExecutor();
     private final ExecutorService cancellation = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Consumer<JsonObject>> subscribers = new CopyOnWriteArrayList<>();
     private DiscoveryService discovery;
@@ -102,13 +103,21 @@ public final class SessionController {
         accept(intent, result -> {}, exception -> {});
     }
 
-    /** Complete input staging on the worker before resolving the source selection request. */
+    /** Stage incoming content without waiting for an active network operation to finish. */
     public void accept(android.content.Intent intent, Consumer<JsonObject> success, Consumer<Exception> failure) {
-        worker.execute(() -> {
+        inputs.execute(() -> {
             try {
-                shares.accept(intent);
-                publish();
-                success.accept(snapshot());
+                boolean accepted = shares.accept(intent);
+                synchronized (this) {
+                    Flow current = flow;
+                    if (accepted && current != null && terminal(current)) {
+                        JsonObject completion = new JsonObject();
+                        completion.addProperty("flowId", current.id);
+                        finish(completion);
+                    }
+                    publish();
+                    success.accept(snapshot());
+                }
             } catch (Exception exception) { failure.accept(exception); }
         });
     }
@@ -452,7 +461,7 @@ public final class SessionController {
         update(current, state -> state.addProperty("phase", completed ? "completed" : "partial"));
     }
 
-    private void finish(JsonObject params) throws Exception {
+    private synchronized void finish(JsonObject params) throws Exception {
         Flow current = requireFlow(required(params, "flowId"));
         if (!terminal(current)) throw new IllegalStateException("请先取消或等待传输完成。");
         current.canceled = true;
