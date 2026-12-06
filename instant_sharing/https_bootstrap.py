@@ -17,6 +17,8 @@ from pydantic import BaseModel, ConfigDict
 from instant_sharing.mdns import ConnectionConfig
 from instant_sharing.contracts import (
     API_PREFIX,
+    FEATURES_PATH,
+    FEATURE_MOBILE_TO_PC_FILE_UPLOAD,
     PING_PATH,
     TRUST_APPLY_PATH,
     TRUST_CONFIRM_PATH,
@@ -49,10 +51,23 @@ class _Deps:
     session_registry: InstantShareSessionRegistry | None = None
     orchestrator: InstantShareReceiverOrchestrator | None = None
     transfer_handler: TransferHandler | None = None
+    transfer_available: Callable[[], bool] | None = None
     pin_display_callback: Callable[[str, str], None] | None = None
     # TODO: Define a proper protocol for this instead of Any
     qr_trigger_handler: Any = None
     # (removed tls_server — mTLS replaced by app-layer signature verification)
+
+
+_FEATURE_SUPPORT: dict[str, Callable[[_Deps], bool]] = {
+    FEATURE_MOBILE_TO_PC_FILE_UPLOAD: lambda deps: (
+        deps.transfer_handler is not None
+        and deps.session_registry is not None
+        and deps.trust_session_registry is not None
+        and deps.orchestrator is not None
+        and deps.transfer_available is not None
+        and deps.transfer_available()
+    ),
+}
 
 
 class TrustHandshakeRequest(BaseModel):
@@ -332,6 +347,15 @@ def _build_app(deps: _Deps) -> FastAPI:
         # Mobile pre-warms local network access with this no-auth endpoint.
         return JSONResponse({"status": "ok"})
 
+    @app.get(FEATURES_PATH)
+    async def features(request: Request) -> JSONResponse:
+        deps_local = _deps_from(request)
+        supported = {
+            name: _FEATURE_SUPPORT[name](deps_local) if name in _FEATURE_SUPPORT else False
+            for name in request.query_params.getlist("feature")
+        }
+        return JSONResponse({"features": supported}, headers={"Cache-Control": "no-store"})
+
     @app.post(f"{API_PREFIX}/{{rest_of_path:path}}")
     async def _not_found(_: Request) -> JSONResponse:
         return JSONResponse(
@@ -377,6 +401,7 @@ class InstantShareHTTPServer:
         session_registry: InstantShareSessionRegistry | None = None,
         orchestrator: InstantShareReceiverOrchestrator | None = None,
         transfer_handler: TransferHandler | None = None,
+        transfer_available: Callable[[], bool] | None = None,
         pin_display_callback: Callable[[str, str], None] | None = None,
         qr_trigger_handler: Any = None,
     ) -> None:
@@ -388,6 +413,7 @@ class InstantShareHTTPServer:
             session_registry=session_registry,
             orchestrator=orchestrator,
             transfer_handler=transfer_handler,
+            transfer_available=transfer_available,
             pin_display_callback=pin_display_callback,
             qr_trigger_handler=qr_trigger_handler,
         )

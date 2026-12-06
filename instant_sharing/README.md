@@ -81,6 +81,17 @@ documents always save as files even when image delivery uses the clipboard.
 Existing text/image endpoints and iOS clients retain their behavior. Update the
 desktop receiver together with the Android app to enable ordinary file uploads.
 
+Before file or mixed-attachment uploads, Android queries the discovered HTTP port:
+`GET /api/instant-share/v1/features?feature=mobile_to_pc.file_upload`.
+Repeat `feature` to query multiple capabilities. The unauthenticated, read-only response
+is `{"features":{"mobile_to_pc.file_upload":true}}`; unknown or unavailable features
+return `false`. The central table lives in `https_bootstrap.py`, with identifiers in
+`contracts.py`. File support requires the complete receiver dependencies and a running
+TLS server. Queries never create sessions or show a PIN, and responses use `no-store`.
+Android checks every file send, including trusted revisits, while text and image
+sends retain the existing protocol. Feature discovery does not replace authenticated,
+signed transfers or TLS public-key pinning.
+
 The page can only read its own display state, copy its received text, reveal its
 received file, cancel its share, or dismiss itself. Shared text and filenames use
 Vue text interpolation. The frontend cannot supply arbitrary native file paths.

@@ -38,6 +38,7 @@ export IS_TESTING=true
 # Legacy Qt widget/controller tests are superseded by service and WebUI tests.
 unit_and_functional_tests=(
   tests/unit/test_instant_share_client.py
+  tests/unit/test_instant_share_features.py
   tests/unit/test_instant_share_session.py
   tests/unit/test_instant_share_delivery.py
   tests/unit/test_instant_share_receiver.py

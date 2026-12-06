@@ -29,6 +29,7 @@ let fixture;
 let socket;
 let debugPort;
 let requestId = 0;
+let selectedComputerName = "SnapGet host test";
 const pending = new Map();
 const evidence = [];
 const shellQuote = value => "'" + String(value).replaceAll("'", "'\\''") + "'";
@@ -247,24 +248,160 @@ async function systemTap(text) {
   assert.ok(tapNode(target));
 }
 
-async function sendSelected() {
+async function selectComputer(name = selectedComputerName) {
   if (!release) assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Content must be selected automatically");
   await click("重新搜索电脑");
   if (release) {
     await until(async () => {
       const text = await body();
-      return text.includes("SnapGet host test ·") && !text.includes("正在搜索局域网中的电脑");
+      return text.includes(`${name} ·`) && !text.includes("正在搜索局域网中的电脑");
     }, "settled rediscovery for selected input");
-    await click("SnapGet host test · 10.0.2.2、10.0.2.16");
+    await click(`${name} · 10.0.2.2、10.0.2.16`);
   } else {
-    await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery for selected input");
-    await evaluate("document.querySelector('input[name=device]').click()");
+    await until(() => evaluate(`!![...document.querySelectorAll('.choice')].find(item => item.textContent.includes(${JSON.stringify(name)}))`), "rediscovery for selected input");
+    await evaluate(`[...document.querySelectorAll('.choice')].find(item => item.textContent.includes(${JSON.stringify(name)})).querySelector('input').click()`);
   }
+}
+
+async function sendSelected() {
+  await selectComputer();
   await click("发送到选中的电脑");
   await until(async () => (await body()).includes("分享完成"), "selected content delivered");
 }
 
-async function inputChecks() {
+async function featureChecks(control) {
+  const featureState = async mode => (await fetch(mode ? `${control}/features/${mode}` : control)).json();
+  async function stage(mixed = false) {
+    shell("am", "start", "-n", fixtureComponent, "--ez", mixed ? "mixed" : "file", "true");
+    await appForeground();
+    await until(async () => (await body()).includes("host-test.pdf"), "file feature preview");
+    if (mixed) await until(async () => (await body()).includes("2 个文件"), "mixed feature preview");
+  }
+  async function blocked(mode, mixed = false, suffix = "") {
+    await stage(mixed);
+    const before = await featureState(mode);
+    await selectComputer();
+    await click("发送到选中的电脑");
+    await until(async () => (await body()).includes(mode === "old" || mode === "unsupported"
+      ? "请更新电脑端软件后重试" : "请检查连接后重试"), `feature query ${mode}`);
+    const after = await featureState();
+    assert.equal(after.featureQueries, before.featureQueries + 1);
+    assert.equal(after.handshakes, before.handshakes, "Blocked files must not pair");
+    assert.equal(after.uploadRequests, before.uploadRequests, "Blocked files must not call any upload endpoint");
+    assert.deepEqual(after.uploads, before.uploads, "Block the entire batch before uploading images or files");
+    assert.ok((await body()).includes("SnapGet host test"), "Include target computer name");
+    await record(`feature-${mode}-${mixed ? "mixed" : "file"}${suffix}`);
+    return after;
+  }
+  async function retained() {
+    await click("返回选择电脑");
+    await until(async () => (await body()).includes("host-test.pdf"), "keep file preview after blocking");
+    if (!release) {
+      assert.ok(await evaluate("!!document.querySelector('input[name=payload]:checked')"), "Retain payload selection");
+      assert.ok(await evaluate("!!document.querySelector('input[name=device]:checked')"), "Retain computer selection");
+    }
+  }
+  async function confirmFixturePin() {
+    await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "file first pairing");
+    const state = await featureState();
+    if (release) {
+      const input = nodes(hierarchy()).find(node => node["resource-id"] === "pin");
+      assert.ok(input && tapNode(input));
+      shell("input", "text", state.pin);
+      shell("input", "keyevent", "BACK");
+    } else await fill("#pin", state.pin);
+    await click("确认并发送");
+    await until(async () => (await body()).includes("分享完成"), "file send after feature upgrade");
+  }
+
+  await click("设置");
+  if (release) {
+    const entries = nodes(hierarchy());
+    const peer = entries.findIndex(node => node.text === "00000000-0000-4000-8000-000000000001");
+    const remove = entries.slice(peer + 1).find(node => node.text === "删除本地信任");
+    assert.ok(peer >= 0 && remove && tapNode(remove));
+  } else await evaluate(`(() => {
+    const peer = [...document.querySelectorAll('article')].find(item => item.textContent.includes('00000000-0000-4000-8000-000000000001'));
+    peer.querySelector('button').click();
+  })()`);
+  await click("返回");
+  await blocked("old");
+  await retained();
+  await click("移除");
+  await blocked("unsupported", true, "-untrusted");
+  await retained();
+  await click("移除");
+  await blocked("error");
+  const beforeRetry = await featureState("supported");
+  await click("重试");
+  await confirmFixturePin();
+  assert.equal((await featureState()).featureQueries, beforeRetry.featureQueries + 1, "Retry must query again");
+  await record("feature-retry-after-upgrade");
+  await finish();
+
+  await blocked("invalid");
+  const beforeTrustedRetry = await featureState("supported");
+  await click("重试");
+  await until(async () => (await body()).includes("分享完成"), "trusted file retry after query failure");
+  const afterTrustedRetry = await featureState();
+  assert.equal(afterTrustedRetry.featureQueries, beforeTrustedRetry.featureQueries + 1);
+  assert.equal(afterTrustedRetry.handshakes, beforeTrustedRetry.handshakes);
+  await record("feature-trusted-retry");
+  await finish();
+  await blocked("unsupported", true, "-trusted");
+  await retained();
+  const switched = await featureState("supported");
+  shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", switched.httpPort,
+    "--ei", "tlsPort", switched.tlsPort, "--es", "host", "10.0.2.2", "--es", "deviceName", "SnapGet alternate test");
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
+  await appForeground();
+  await selectComputer("SnapGet alternate test");
+  await click("发送到选中的电脑");
+  await confirmFixturePin();
+  assert.equal((await featureState()).featureQueries, switched.featureQueries + 1, "Switching computers must query anew");
+  await record("feature-retained-mixed-switch-computer");
+  await finish();
+  selectedComputerName = "SnapGet alternate test";
+
+  await stage();
+  await featureState("delayed");
+  await selectComputer();
+  const beforeCancel = await featureState();
+  await click("发送到选中的电脑");
+  await until(async () => (await body()).includes("正在确认电脑功能"), "visible feature checking phase");
+  await click("取消分享");
+  await click("确认");
+  await until(async () => (await body()).includes("分享已取消"), "cancel feature query");
+  await pause(5500);
+  assert.ok((await body()).includes("分享已取消"), "Late success must not restart a canceled send");
+  const afterCancel = await featureState();
+  assert.equal(afterCancel.handshakes, beforeCancel.handshakes);
+  assert.equal(afterCancel.uploadRequests, beforeCancel.uploadRequests);
+  assert.deepEqual(afterCancel.uploads, beforeCancel.uploads);
+  await record("feature-canceled-late-response");
+  await finish();
+  await until(async () => (await body()).includes("host-test.pdf"), "canceled query retains content");
+  await click("移除");
+
+  await featureState("old");
+  const beforeLegacy = await featureState();
+  shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.SEND",
+    "-t", "text/plain", "--es", "android.intent.extra.TEXT", "Legacy desktop feature compatibility");
+  await appForeground();
+  await until(async () => (await body()).includes("Legacy desktop feature compatibility"), "legacy text preview");
+  await sendSelected();
+  await finish();
+  shell("am", "start", "-n", fixtureComponent, "--ei", "images", 1);
+  await appForeground();
+  await photoPreview("host-test.png");
+  await sendSelected();
+  assert.equal((await featureState()).featureQueries, beforeLegacy.featureQueries, "Legacy text and images must skip querying");
+  await record("feature-old-pc-text-and-image");
+  await finish();
+  await featureState("supported");
+}
+
+async function inputChecks(control) {
   shell("am", "force-stop", packageName);
   shell("am", "start", "-n", fixtureComponent, "--ez", "file", "true");
   if (release) await appForeground();
@@ -332,6 +469,18 @@ async function inputChecks() {
   await appForeground();
   await until(async () => (await body()).includes("SnapGet file picker 中文"), "document preview after picking");
   await record("file-picker-preview");
+  const before = await (await fetch(`${control}/features/old`)).json();
+  await selectComputer();
+  await click("发送到选中的电脑");
+  await until(async () => (await body()).includes("请更新电脑端软件后重试"), "card picker file compatibility");
+  const blocked = await (await fetch(control)).json();
+  assert.equal(blocked.handshakes, before.handshakes);
+  assert.equal(blocked.uploadRequests, before.uploadRequests);
+  assert.deepEqual(blocked.uploads, before.uploads);
+  await record("feature-card-file-blocked");
+  await click("返回选择电脑");
+  await until(async () => (await body()).includes("SnapGet file picker 中文"), "card file preview retained");
+  await fetch(`${control}/features/supported`);
   await sendSelected();
   assert.equal(readFileSync(join(directory, "uploads/snapget-picker-file.txt"), "utf8"), "SnapGet file picker 中文");
   await record("file-picker-preview-and-send");
@@ -418,7 +567,8 @@ async function releaseChecks(ports, control) {
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet warm share after completion"));
   await record("release-send-after-completion");
   await finish();
-  await inputChecks();
+  await inputChecks(control);
+  await featureChecks(control);
   for (const kind of ["text", "image", "mixed"]) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", shareUrl(state, kind, ports));
@@ -520,7 +670,8 @@ try {
     await record(`trusted-send-${count}-images`);
     if (count === 2) await finish();
   }
-  await inputChecks();
+  await inputChecks(control);
+  await featureChecks(control);
   for (const kind of ["text", "html", "link", "image", "file", "mixed", "partial"]) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     const link = shareUrl(state, kind, ports);

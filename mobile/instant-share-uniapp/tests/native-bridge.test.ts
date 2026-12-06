@@ -104,4 +104,13 @@ describe("native bridge lifecycle", () => {
     await expect(pending).rejects.toThrow("SCAN_FAILED: canceled");
     bridge.dispose();
   });
+  it.each(["PC_FEATURE_UNSUPPORTED", "PC_FEATURE_QUERY_FAILED"])("presents the user-facing message for %s", async (code) => {
+    const bridge = new NativeBridge();
+    const pending = bridge.request("send");
+    window.SnapGetReceive!({
+      version: 1, id: sent[0].id, ok: false, error: { code, message: "电脑：请检查连接后重试。" },
+    });
+    await expect(pending).rejects.toEqual(new Error("电脑：请检查连接后重试。"));
+    bridge.dispose();
+  });
 });

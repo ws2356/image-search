@@ -54,7 +54,16 @@ export function outboundFileIcon(file: OutboundFile): string {
   return "other-pay";
 }
 
-export type FlowPhase = "connecting" | "pin" | "sending" | "receiving" | "completed" | "partial" | "failed" | "canceled";
+export const PC_FEATURES = { fileUpload: "mobile_to_pc.file_upload" } as const;
+export type PcFeature = typeof PC_FEATURES[keyof typeof PC_FEATURES];
+export type FeatureQueryErrorCode = "PC_FEATURE_UNSUPPORTED" | "PC_FEATURE_QUERY_FAILED";
+
+/** Native senders check these dependencies for every attempt, including trusted peers. */
+export const OUTBOUND_FEATURE_DEPENDENCIES: Record<OutboundPayload["type"], readonly PcFeature[]> = {
+  text: [], link: [], image: [], file: [PC_FEATURES.fileUpload],
+};
+
+export type FlowPhase = "checking" | "connecting" | "pin" | "sending" | "receiving" | "completed" | "partial" | "failed" | "canceled";
 
 export interface ReceivedItem {
   index: number;
@@ -81,6 +90,7 @@ export interface TransferFlow {
   sentItems?: number;
   itemCount?: number;
   trustInvalid?: boolean;
+  errorCode?: string;
   items: ReceivedItem[];
 }
 
@@ -102,7 +112,17 @@ export type NativeEvent =
 
 /** Require an explicit user action before leaving a running transfer. */
 export function isTransferActive(flow: TransferFlow | undefined): boolean {
-  return !!flow && ["connecting", "pin", "sending", "receiving"].includes(flow.phase);
+  return !!flow && ["checking", "connecting", "pin", "sending", "receiving"].includes(flow.phase);
+}
+
+/** These failures happen before pairing or upload and can be retried without duplicate delivery. */
+export function isFeatureQueryFailure(flow: TransferFlow | undefined): boolean {
+  return isFeatureQueryError(flow?.errorCode);
+}
+
+/** Keep compatibility error codes at the bridge boundary and show their user-facing message. */
+export function isFeatureQueryError(code: string | undefined): code is FeatureQueryErrorCode {
+  return code === "PC_FEATURE_UNSUPPORTED" || code === "PC_FEATURE_QUERY_FAILED";
 }
 
 /** Aggregate item progress without discarding successful results after partial failure. */

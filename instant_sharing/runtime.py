@@ -137,6 +137,7 @@ class InstantShareRuntime:
             session_registry=self._session_registry,
             orchestrator=self._orchestrator,
             transfer_handler=self._transfer_handler,
+            transfer_available=lambda: self._tls_server.is_running,
             pin_display_callback=self._pin_display_callback,
             qr_trigger_handler=self._qr_trigger_handler,
         )

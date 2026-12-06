@@ -10,6 +10,8 @@ from typing import Mapping
 
 API_PREFIX = "/api/instant-share/v1"
 PING_PATH = f"{API_PREFIX}/ping"
+FEATURES_PATH = f"{API_PREFIX}/features"
+FEATURE_MOBILE_TO_PC_FILE_UPLOAD = "mobile_to_pc.file_upload"
 PROTOCOL_VERSION = "1.0"
 FLOW_ID = "instant_share"
 

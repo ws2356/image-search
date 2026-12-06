@@ -10,7 +10,7 @@ Created: 2026-12-05
 | 模块 | 职责 |
 | --- | --- |
 | `security` | X25519 / HKDF-SHA256、AES-256-GCM、配对认证、Base64URL、P-256 证书与 DER 签名、TLS 公钥固定 |
-| `protocol` | HTTP 信任协商、签名 HTTPS 文本/图片/普通文件流式上传、清单领取和流式下载 |
+| `protocol` | HTTP 功能查询与信任协商、签名 HTTPS 文本/图片/普通文件流式上传、清单领取和流式下载 |
 | `platform` | Android Keystore 身份、原子信任存储、NSD、Content URI 暂存与会话控制 |
 | `app` | DCloud 宿主、原生插件桥接、相册/文件选择器、显式剪贴板读取、系统分享/链接入口和逐项结果操作 |
 
@@ -26,7 +26,9 @@ pnpm test:native
 
 也可在本目录运行 `./gradlew :security:test :protocol:test`。首次执行需要下载固定的 Gradle / Maven 依赖。仓库根 `.venv/bin/python` 必须能够导入现有 PC 依赖；可用 `SNAPGET_PC_PYTHON` 指定其他已配置的 Python。
 
-当前共 37 项测试：21 项安全协议、7 项配对客户端、9 项传输客户端。真实 PC 模块生成固定输入向量并验证证书与签名；HTTP/TLS 测试启动真实 `InstantShareHTTPServer`、`InstantShareTLSServer`，使用真实注册表、路由、交付服务及 QR 领取逻辑，只替换用户身份/信任存储和系统剪贴板边界。新增普通文件测试覆盖首次协商、同批次、超额拒绝和免 PIN 空文件。
+当前共 73 项测试：21 项安全协议、7 项配对客户端、11 项传输与真实查询联调、34 项功能查询客户端测试。真实 PC 模块生成固定输入向量并验证证书与签名；HTTP/TLS 测试启动真实 `InstantShareHTTPServer`、`InstantShareTLSServer`，使用真实注册表、路由、交付服务及 QR 领取逻辑，只替换用户身份/信任存储和系统剪贴板边界。普通文件测试覆盖首次协商、同批次、超额拒绝和免 PIN 空文件。
+
+`FeatureQueryClient` 使用发现所得 HTTP 端口，支持重复功能参数、严格布尔结果、地址回退、3 秒连接/10 秒读取超时、1 MiB 响应上限及取消。404、`false` 和缺项返回结构化不支持结果；其他非 200、非严格 JSON、无效字段和网络错误返回查询异常。`SessionController` 在读取信任或请求 PIN 之前检查整个文件批次，每次重试创建新查询；查询失败退出保留暂存内容，迟到结果由流身份与取消标记隔离。真实 PC 联调覆盖支持、显式不支持、模拟旧版 404 及升级后重新查询。
 
 覆盖首次 PIN、错误 PIN 重试、扫码 opt、免 PIN 复访、Unicode 文本、同会话多图、文本/HTML/链接领取、批量文件、错误签名身份、错误 TLS 公钥、地址回退、取消及部分文件清理。测试文件保存在 `security/build`、`protocol/build` 或系统临时目录，不写入用户 PC 信任库。
 

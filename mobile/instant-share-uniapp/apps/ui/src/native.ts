@@ -3,7 +3,7 @@
  * Author: GPT-6 (Codex)
  * Created: 2026-12-05
  */
-import { BRIDGE_VERSION, type BridgeRequest, type BridgeResponse, type NativeEvent } from "@snapget/core";
+import { BRIDGE_VERSION, isFeatureQueryError, type BridgeRequest, type BridgeResponse, type NativeEvent } from "@snapget/core";
 
 declare global {
   interface Window {
@@ -43,7 +43,8 @@ export class NativeBridge {
       clearTimeout(request.timer);
       this.pending.delete(message.id);
       if (message.ok) request.resolve(message.result);
-      else request.reject(new Error(`${message.error.code}: ${message.error.message}`));
+      else request.reject(new Error(isFeatureQueryError(message.error.code) ? message.error.message :
+        `${message.error.code}: ${message.error.message}`));
     };
     window.SnapGetReceive = this.receive;
     window.SnapGetEvent = this.receiveEvent;

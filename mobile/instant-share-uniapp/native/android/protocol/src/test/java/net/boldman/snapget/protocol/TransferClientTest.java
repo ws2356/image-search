@@ -39,6 +39,7 @@ class TransferClientTest {
     private static Process pc;
     private static int httpPort;
     private static int tlsPort;
+    private static int controlPort;
     private static X509Certificate local;
     private static X509Certificate peer;
     private static KeyPair identity;
@@ -64,6 +65,7 @@ class TransferClientTest {
         String[] ports = ready.split(" ");
         httpPort = Integer.parseInt(ports[1]);
         tlsPort = Integer.parseInt(ports[2]);
+        controlPort = Integer.parseInt(ports[3]);
         peer = DeviceCertificate.parse(new String(Files.readAllBytes(directory.resolve("pc.pem")), StandardCharsets.US_ASCII));
         links = JsonParser.parseString(new String(Files.readAllBytes(directory.resolve("links.json")), StandardCharsets.UTF_8)).getAsJsonObject();
     }
@@ -74,6 +76,42 @@ class TransferClientTest {
         pc.getOutputStream().write('\n');
         pc.getOutputStream().flush();
         if (!pc.waitFor(15, TimeUnit.SECONDS)) pc.destroyForcibly();
+    }
+
+    @Test
+    void queriesFeaturesThroughTheRealPcHttpRoute() throws Exception {
+        try (FeatureQueryClient client = new FeatureQueryClient(Arrays.asList("127.0.0.1"), httpPort)) {
+            assertEquals(FeatureQueryClient.Status.SUPPORTED,
+                client.query(Arrays.asList(FeatureQueryClient.FILE_UPLOAD)).status);
+            FeatureQueryClient.Result result = client.query(Arrays.asList(FeatureQueryClient.FILE_UPLOAD, "future"));
+            assertEquals(FeatureQueryClient.Status.UNSUPPORTED, result.status);
+            assertEquals(Arrays.asList("future"), result.unsupportedFeatures);
+        }
+    }
+
+    @Test
+    void queriesLegacyUnsupportedAndUpgradedPcWithoutStartingPairing() throws Exception {
+        JsonObject before = featureMode("supported");
+        try (FeatureQueryClient client = new FeatureQueryClient(Arrays.asList("127.0.0.1"), httpPort)) {
+            for (String mode : Arrays.asList("old", "unsupported", "supported")) {
+                featureMode(mode);
+                assertEquals("supported".equals(mode) ? FeatureQueryClient.Status.SUPPORTED :
+                    FeatureQueryClient.Status.UNSUPPORTED,
+                    client.query(Arrays.asList(FeatureQueryClient.FILE_UPLOAD)).status);
+            }
+        } finally {
+            JsonObject after = featureMode("supported");
+            assertEquals(before.get("handshakes"), after.get("handshakes"));
+            assertEquals(before.get("uploadRequests"), after.get("uploadRequests"));
+            assertEquals(before.get("featureQueries").getAsInt() + 3, after.get("featureQueries").getAsInt());
+        }
+    }
+
+    private static JsonObject featureMode(String mode) throws IOException {
+        try (java.io.InputStream input = new java.net.URL(
+            "http://127.0.0.1:" + controlPort + "/features/" + mode).openStream()) {
+            return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
     }
 
     @Test

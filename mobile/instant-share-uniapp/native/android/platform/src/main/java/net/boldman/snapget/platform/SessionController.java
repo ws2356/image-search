@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import net.boldman.snapget.protocol.ProtocolException;
+import net.boldman.snapget.protocol.FeatureQueryClient;
 import net.boldman.snapget.protocol.TransferClient;
 import net.boldman.snapget.protocol.TrustSessionClient;
 import net.boldman.snapget.security.DeviceCertificate;
@@ -50,6 +51,7 @@ public final class SessionController {
         volatile boolean canceled;
         volatile TrustSessionClient trust;
         volatile TransferClient transfer;
+        volatile FeatureQueryClient featureQuery;
         X509Certificate peer;
         String host;
         long lastProgress;
@@ -128,6 +130,7 @@ public final class SessionController {
             Flow current = flow;
             if (current != null && current.id.equals(text(params, "flowId", ""))) {
                 update(current, state -> {
+                    current.canceled = true;
                     state.addProperty("phase", "canceled");
                     state.addProperty("message", "已取消；电脑可能已收到正在发送的内容，请核对后再发送。");
                     for (JsonElement raw : state.getAsJsonArray("items")) {
@@ -136,8 +139,8 @@ public final class SessionController {
                         if ("pending".equals(status) || "downloading".equals(status)) item.addProperty("status", "canceled");
                     }
                 });
-                current.canceled = true;
                 cancellation.execute(() -> {
+                    if (current.featureQuery != null) current.featureQuery.close();
                     if (current.transfer != null) current.transfer.close();
                     if (current.trust != null) current.trust.close();
                 });
@@ -191,6 +194,9 @@ public final class SessionController {
                     update(current, state -> {
                         state.addProperty("phase", wrongPin ? "pin" : "failed");
                         state.addProperty("message", exception.getMessage());
+                        if (exception instanceof ProtocolException) {
+                            state.addProperty("errorCode", ((ProtocolException) exception).errorCode);
+                        }
                         state.addProperty("trustInvalid", exception instanceof ProtocolException &&
                             "TRUSTED_KEY_NOT_FOUND".equals(((ProtocolException) exception).errorCode));
                     });
@@ -234,6 +240,8 @@ public final class SessionController {
         Flow current = new Flow("send", UUID.randomUUID().toString(), endpoint, payload);
         flow = current;
         publish();
+        checkFeatures(current);
+        ensureCurrent(current);
         String endpointId = text(endpoint, "id", "");
         String knownId = "";
         for (JsonElement raw : trusts.list()) {
@@ -252,6 +260,28 @@ public final class SessionController {
         }
     }
 
+    private void checkFeatures(Flow current) throws Exception {
+        List<String> requiredFeatures = FeatureQueryClient.requiredFeatures(required(current.payload, "type"));
+        if (requiredFeatures.isEmpty()) return;
+        update(current, state -> state.addProperty("phase", "checking"));
+        current.featureQuery = new FeatureQueryClient(hosts(current.endpoint), current.endpoint.get("httpPort").getAsInt());
+        ensureCurrent(current);
+        FeatureQueryClient.Result result;
+        try (FeatureQueryClient client = current.featureQuery) {
+            result = client.query(requiredFeatures);
+        } catch (java.io.IOException exception) {
+            ensureCurrent(current);
+            throw new ProtocolException(0, FeatureQueryClient.QUERY_FAILED,
+                text(current.endpoint, "name", "电脑") + "：无法确认电脑是否支持此功能，请检查连接后重试。");
+        }
+        ensureCurrent(current);
+        if (result.status == FeatureQueryClient.Status.UNSUPPORTED) {
+            throw new ProtocolException(0, FeatureQueryClient.UNSUPPORTED,
+                text(current.endpoint, "name", "电脑") + "：这台电脑的 SnapGet 暂不支持接收普通文件，请更新电脑端软件后重试。");
+        }
+        update(current, state -> state.addProperty("phase", "connecting"));
+    }
+
     private void confirmPin(JsonObject params) throws Exception {
         Flow current = requireFlow(required(params, "flowId"));
         if (!"pin".equals(text(current.state, "phase", ""))) throw new IllegalStateException("当前没有等待输入的 PIN。");
@@ -267,6 +297,7 @@ public final class SessionController {
         Flow previous = requireFlow(required(params, "flowId"));
         if (!"send".equals(previous.mode) || !terminal(previous)) throw new IllegalStateException("当前不能重新发送。");
         previous.canceled = true;
+        if (previous.featureQuery != null) previous.featureQuery.close();
         if (previous.transfer != null) previous.transfer.close();
         if (previous.trust != null) previous.trust.close();
         JsonObject retry = new JsonObject();
@@ -465,9 +496,16 @@ public final class SessionController {
         Flow current = requireFlow(required(params, "flowId"));
         if (!terminal(current)) throw new IllegalStateException("请先取消或等待传输完成。");
         current.canceled = true;
+        if (current.featureQuery != null) current.featureQuery.close();
         if (current.transfer != null) current.transfer.close();
         if (current.trust != null) current.trust.close();
-        if ("send".equals(current.mode)) shares.dismiss(required(current.payload, "id"));
+        if ("send".equals(current.mode)) {
+            String errorCode = text(current.state, "errorCode", "");
+            boolean beforeUpload = FeatureQueryClient.UNSUPPORTED.equals(errorCode) ||
+                FeatureQueryClient.QUERY_FAILED.equals(errorCode) ||
+                current.featureQuery != null && current.trust == null && current.transfer == null;
+            if (!beforeUpload) shares.dismiss(required(current.payload, "id"));
+        }
         else for (JsonElement raw : current.state.getAsJsonArray("items")) {
             JsonObject item = raw.getAsJsonObject();
             if (item.has("handle")) shares.retainForSharing(required(item, "handle"));
@@ -508,6 +546,7 @@ public final class SessionController {
 
     private void ensureCurrent(Flow current) throws java.io.IOException {
         if (flow != current || current.canceled) {
+            if (current.featureQuery != null) current.featureQuery.close();
             if (current.transfer != null) current.transfer.close();
             if (current.trust != null) current.trust.close();
             throw new java.io.IOException("分享已取消。");

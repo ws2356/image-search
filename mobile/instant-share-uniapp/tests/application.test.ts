@@ -8,6 +8,7 @@ import { ApplicationController } from "../apps/ui/src/controller";
 import { NativeBridge } from "../apps/ui/src/native";
 import {
   htmlPreviewDocument, isTransferActive, receiveSummary, safeExternalLink, outboundFiles, outboundFileIcon,
+  isFeatureQueryFailure, OUTBOUND_FEATURE_DEPENDENCIES, PC_FEATURES,
   type ApplicationSnapshot, type BridgeRequest, type TransferFlow,
 } from "../packages/core/src";
 
@@ -133,7 +134,7 @@ describe("result handling", () => {
   ])("provides an icon for %s when a preview is unavailable", (contentType, icon) => {
     expect(outboundFileIcon({ ...file, filename: "document", contentType })).toBe(icon);
   });
-  it.each(["connecting", "pin", "sending", "receiving"] as const)("requires cancellation during %s", (phase) => {
+  it.each(["checking", "connecting", "pin", "sending", "receiving"] as const)("requires cancellation during %s", (phase) => {
     expect(isTransferActive(flow(phase))).toBe(true);
   });
   it.each(["completed", "partial", "failed", "canceled"] as const)("allows finishing during %s", (phase) => {
@@ -144,6 +145,17 @@ describe("result handling", () => {
       { index: 0, type: "text", status: "completed", completed: 5, total: 5 },
       { index: 1, type: "file", status: "failed", completed: 2, total: 10 },
     ])).toEqual({ completed: 1, total: 2, bytes: 7, size: 15 });
+  });
+  it("gates file batches while keeping legacy text, link and image sends compatible", () => {
+    expect(OUTBOUND_FEATURE_DEPENDENCIES).toEqual({
+      text: [], link: [], image: [], file: [PC_FEATURES.fileUpload],
+    });
+  });
+  it.each(["PC_FEATURE_UNSUPPORTED", "PC_FEATURE_QUERY_FAILED"])("allows a safe retry for %s", (errorCode) => {
+    expect(isFeatureQueryFailure({ ...flow("failed"), errorCode })).toBe(true);
+  });
+  it("keeps duplicate-delivery confirmation for transfer failures", () => {
+    expect(isFeatureQueryFailure({ ...flow("failed"), errorCode: "HTTP_REQUEST_FAILED" })).toBe(false);
   });
   it.each(["javascript:alert(1)", "file:///secret", "intent://app", "https://user:password@example.com"])("rejects unsafe external URL %s", (url) => {
     expect(() => safeExternalLink(url)).toThrow();

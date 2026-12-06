@@ -45,7 +45,7 @@ Created: 2026-12-04
 - HTTPS 校验配对所得对端公钥；使用应用层签名认证，不新增 TLS 客户端证书要求，不通过关闭证书校验实现连接。
 - 识别现有 `https://dl.boldman.net/share` 链接中的 `ips`、`p`、`sp`、`sid`、`opt`、`did`；HTTP 与 TLS 端口不能混用。
 - 遵守 PC 的领取、过期、取消、清单、文件索引和错误语义；原有文本/图片端点与二维码格式保持兼容。普通文件上传使用本轮新增的 `/transfer/file`、`payload_class=file`、`target_intent=clipboard_or_file` 与 `X-File-Count`，需要同步更新电脑端。
-- 新增可扩展的 HTTP `GET /api/instant-share/v1/features`，通过重复的 `feature` 参数查询功能，HTTP 200 返回 `features` 布尔映射；未知功能返回 `false`。Mobile 仅在所需功能明确为 `true` 时进入配对与上传；404、`false` 或映射缺项提示更新 PC，其他错误不得误报为版本不兼容。每次发送重新查询，既有信任不能跳过；详细契约、分层与验收见 [实施方案 §4.1](./IMPLEMENTATION_PLAN.md#41-feature-query-与兼容性提醒2026-12-06-新增待实现)。
+- 新增可扩展的 HTTP `GET /api/instant-share/v1/features`，通过重复的 `feature` 参数查询功能，HTTP 200 返回 `features` 布尔映射；未知功能返回 `false`。Mobile 仅在所需功能明确为 `true` 时进入配对与上传；404、`false` 或映射缺项提示更新 PC，其他错误不得误报为版本不兼容。每次发送重新查询，既有信任不能跳过；详细契约、分层与验收见 [实施方案 §4.1](./IMPLEMENTATION_PLAN.md#41-feature-query-与兼容性提醒2026-12-06)。
 
 ## 视觉与工程要求
 

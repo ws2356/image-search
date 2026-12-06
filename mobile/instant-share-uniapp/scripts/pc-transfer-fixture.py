@@ -6,6 +6,7 @@ Created: 2026-12-05
 from __future__ import annotations
 
 from contextlib import ExitStack
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -26,7 +27,11 @@ sys.path.insert(0, str(REPOSITORY))
 from dt_image_search.identity import generate_identity
 from instant_sharing.delivery import InstantShareDeliveryService
 from instant_sharing.https_bootstrap import InstantShareHTTPServer
-from instant_sharing.https_tls_server import InstantShareTLSServer
+from instant_sharing.https_bootstrap import _build_app as build_http_app
+from instant_sharing.contracts import FEATURES_PATH, TRUST_HANDSHAKE_PATH
+from fastapi.responses import JSONResponse
+from instant_sharing.https_tls_server import InstantShareTLSServer, _build_tls_app as build_tls_app
+from instant_sharing.contracts import TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH
 from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
 from instant_sharing.qr_trigger_handler import QRTriggerHandler
 from instant_sharing.session import InstantShareSessionRegistry
@@ -124,7 +129,13 @@ def run(directory: Path) -> None:
     }
     advertised = "--advertise" in sys.argv
     host = "0.0.0.0" if advertised or "--listen" in sys.argv else "127.0.0.1"
-    http = InstantShareHTTPServer(host=host, port=0, **dependencies)
+    feature_mode = {"value": "supported"}
+    counts = {"featureQueries": 0, "handshakes": 0, "uploadRequests": 0}
+    http = InstantShareHTTPServer(
+        host=host, port=0,
+        transfer_available=lambda: tls.is_running and feature_mode["value"] != "unsupported",
+        **dependencies,
+    )
     tls = InstantShareTLSServer(host=host, port=0, **dependencies)
     advertiser = None
     discovery_name = ""
@@ -132,6 +143,12 @@ def run(directory: Path) -> None:
         """Expose test fixture inputs outside the production PC protocol."""
 
         def do_GET(self) -> None:
+            if self.path.startswith("/features/"):
+                mode = self.path.removeprefix("/features/")
+                if mode not in ("supported", "old", "unsupported", "error", "invalid", "delayed"):
+                    self.send_error(400)
+                    return
+                feature_mode["value"] = mode
             if self.path == "/restore/partial":
                 retry_source.write_bytes(source.read_bytes())
             if self.path.startswith("/refresh/"):
@@ -144,6 +161,9 @@ def run(directory: Path) -> None:
                 "httpPort": http.port, "tlsPort": tls.port, "links": links,
                 "deviceId": identity.device_id, "pin": latest_pin["value"],
                 "discoveryName": discovery_name,
+                **counts,
+                "featureMode": feature_mode["value"],
+                "uploads": sorted(path.name for path in (directory / "uploads").glob("*")),
             }
             body = json.dumps(state).encode("utf-8")
             self.send_response(200)
@@ -157,7 +177,43 @@ def run(directory: Path) -> None:
 
     control = ThreadingHTTPServer(("127.0.0.1", 0), FixtureControl)
     threading.Thread(target=control.serve_forever, daemon=True).start()
+
+    def fixture_http_app(deps):
+        app = build_http_app(deps)
+
+        @app.middleware("http")
+        async def simulate_desktop_features(request, call_next):
+            if request.url.path == TRUST_HANDSHAKE_PATH:
+                counts["handshakes"] += 1
+            if request.url.path == FEATURES_PATH:
+                counts["featureQueries"] += 1
+                mode = feature_mode["value"]
+                if mode == "old":
+                    return JSONResponse({"detail": "Not Found"}, status_code=404)
+                if mode == "error":
+                    return JSONResponse({"detail": "Unavailable"}, status_code=503)
+                if mode == "invalid":
+                    return JSONResponse({"features": {"mobile_to_pc.file_upload": "true"}})
+                if mode == "delayed":
+                    await asyncio.sleep(5)
+            return await call_next(request)
+
+        return app
+
+    def fixture_tls_app(deps):
+        app = build_tls_app(deps)
+
+        @app.middleware("http")
+        async def count_uploads(request, call_next):
+            if request.url.path in (TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH):
+                counts["uploadRequests"] += 1
+            return await call_next(request)
+
+        return app
+
     with ExitStack() as stack:
+        stack.enter_context(patch("instant_sharing.https_bootstrap._build_app", side_effect=fixture_http_app))
+        stack.enter_context(patch("instant_sharing.https_tls_server._build_tls_app", side_effect=fixture_tls_app))
         stack.enter_context(patch("instant_sharing.https_bootstrap.get_device_certificate_pem",
                                   return_value=identity.certificate_pem))
         stack.enter_context(patch("instant_sharing.https_bootstrap.store_peer_certificate",

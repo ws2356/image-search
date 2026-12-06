@@ -8,7 +8,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { Button as VanButton, Field as VanField, Icon as VanIcon, Loading as VanLoading,
   NoticeBar as VanNoticeBar, Progress as VanProgress, Tag as VanTag, ActionSheet as VanActionSheet,
   showConfirmDialog, showToast } from "vant";
-import { htmlPreviewDocument, isTransferActive, receiveSummary, outboundFiles, outboundFileIcon, type ReceivedItem } from "@snapget/core";
+import { htmlPreviewDocument, isTransferActive, isFeatureQueryFailure, receiveSummary, outboundFiles, outboundFileIcon, type ReceivedItem } from "@snapget/core";
 import { NativeBridge } from "./native";
 import { ApplicationController } from "./controller";
 import SettingsPage from "./SettingsPage.vue";
@@ -28,7 +28,7 @@ const sources = [
 ];
 const previews = ref<Record<number, string>>({});
 const dialogOpen = ref(false);
-const phases = { connecting: "正在连接电脑", pin: "验证电脑", sending: "正在发送", receiving: "正在接收", completed: "分享完成", partial: "部分内容接收失败", failed: "分享失败", canceled: "分享已取消" };
+const phases = { checking: "正在确认电脑功能", connecting: "正在连接电脑", pin: "验证电脑", sending: "正在发送", receiving: "正在接收", completed: "分享完成", partial: "部分内容接收失败", failed: "分享失败", canceled: "分享已取消" };
 const statuses = { pending: "等待接收", downloading: "接收中", completed: "已完成", failed: "失败", canceled: "已取消" };
 const payload = computed(() => state.snapshot.inbox.find((item) => item.id === state.selectedPayloadId));
 const active = computed(() => isTransferActive(flow.value));
@@ -71,7 +71,7 @@ async function finish() {
 }
 async function retrySend() {
   const current = flow.value;
-  if (current && await confirm("重新发送？", "请先核对电脑是否已收到内容。重新发送可能造成重复。")) {
+  if (current && (isFeatureQueryFailure(current) || await confirm("重新发送？", "请先核对电脑是否已收到内容。重新发送可能造成重复。"))) {
     if (flow.value?.id === current.id) await controller.action("retrySend", { flowId: current.id, pairAgain: current.trustInvalid === true });
   }
 }
@@ -118,7 +118,7 @@ onUnmounted(() => {
       请在 SnapGet Android App 中使用。浏览器可预览页面。
       <VanButton size="small" plain type="primary" @click="refresh">连接应用</VanButton>
     </VanNoticeBar>
-    <VanNoticeBar v-if="state.error" wrapable color="var(--sg-danger)" background="var(--sg-danger-soft)" role="alert">{{ state.error }}</VanNoticeBar>
+    <VanNoticeBar v-if="state.error && state.error !== flow?.message" wrapable color="var(--sg-danger)" background="var(--sg-danger-soft)" role="alert">{{ state.error }}</VanNoticeBar>
     <section v-if="state.snapshot.entryError" class="card error-card" role="alert">
       <p>{{ state.snapshot.entryError }}</p>
       <VanButton size="small" plain @click="controller.action('clearError')">知道了</VanButton>
@@ -177,8 +177,9 @@ onUnmounted(() => {
       <div class="flow-actions">
         <VanButton v-if="active" block plain :disabled="dialogOpen" @click="cancel">取消分享</VanButton>
         <template v-else>
-          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="state.busy" @click="retrySend">{{ flow.trustInvalid ? "重新配对并发送" : "核对电脑后重新发送" }}</VanButton>
-          <VanButton block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" @click="finish">完成并返回</VanButton>
+          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="state.busy" @click="retrySend">{{ isFeatureQueryFailure(flow) ? "重试" : flow.trustInvalid ? "重新配对并发送" : "核对电脑后重新发送" }}</VanButton>
+          <VanButton v-if="flow.mode === 'send' && isFeatureQueryFailure(flow)" block plain :disabled="state.busy" @click="finish">返回选择电脑</VanButton>
+          <VanButton v-if="!isFeatureQueryFailure(flow)" block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" @click="finish">完成并返回</VanButton>
         </template>
       </div>
     </section>

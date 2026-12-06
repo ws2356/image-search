@@ -52,13 +52,14 @@ public final class AppFixtureActivity extends Activity {
             } else if (input.hasExtra("httpPort")) {
                 if (registration != null) manager.unregisterService(registration);
                 NsdServiceInfo service = new NsdServiceInfo();
-                service.setServiceName("SnapGet host test");
+                String deviceName = input.hasExtra("deviceName") ? input.getStringExtra("deviceName") : "SnapGet host test";
+                service.setServiceName(deviceName);
                 service.setServiceType("_instantshare._tcp.");
                 service.setPort(input.getIntExtra("httpPort", 0));
                 service.setAttribute("port", Integer.toString(input.getIntExtra("httpPort", 0)));
                 service.setAttribute("tls_port", Integer.toString(input.getIntExtra("tlsPort", 0)));
                 service.setAttribute("ip", input.getStringExtra("host"));
-                service.setAttribute("device_name", "SnapGet host test");
+                service.setAttribute("device_name", deviceName);
                 service.setAttribute("ver", "1");
                 registration = new NsdManager.RegistrationListener() {
                     public void onServiceRegistered(NsdServiceInfo registered) {}
@@ -71,7 +72,8 @@ public final class AppFixtureActivity extends Activity {
                 manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, registration);
             }
             int count = input.getIntExtra("images", 0);
-            boolean document = input.getBooleanExtra("file", false);
+            boolean mixed = input.getBooleanExtra("mixed", false);
+            boolean document = input.getBooleanExtra("file", false) || mixed;
             if (count > 0 || document || input.getBooleanExtra("clipboardImage", false)) {
                 File fixtures = new File(getCacheDir(), "fixtures");
                 if (!fixtures.isDirectory() && !fixtures.mkdirs()) throw new IllegalStateException("Cannot create fixtures");
@@ -85,7 +87,7 @@ public final class AppFixtureActivity extends Activity {
                         ClipData.newUri(getContentResolver(), "SnapGet clipboard image", uri));
                     return;
                 }
-                if (document) count = 1;
+                if (document) count = mixed ? 2 : 1;
                 Intent share = new Intent(count == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE)
                     .setType(document ? "application/pdf" : "image/png")
                     .setClassName("net.boldman.snapget", "net.boldman.snapget.SnapGetEntry")
@@ -95,6 +97,16 @@ public final class AppFixtureActivity extends Activity {
                 else {
                     ArrayList<Uri> uris = new ArrayList<>();
                     for (int index = 0; index < count; index++) uris.add(uri);
+                    if (mixed) {
+                        File photo = new File(fixtures, "host-test.png");
+                        Files.write(photo.toPath(), android.util.Base64.decode(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                            android.util.Base64.DEFAULT));
+                        Uri photoUri = FileProvider.getUriForFile(this, getPackageName() + ".files", photo);
+                        uris.set(0, photoUri);
+                        share.getClipData().addItem(new ClipData.Item(photoUri));
+                        share.setType("*/*");
+                    }
                     share.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
                 }
                 startActivity(share);
