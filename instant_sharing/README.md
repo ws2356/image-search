@@ -78,6 +78,8 @@ the signed TLS endpoint `/api/instant-share/v1/transfer/file`. File sessions use
 `payload_class=file`, `target_intent=clipboard_or_file`, and `X-File-Count` (1–10).
 The raw body streams to temporary storage before an atomic move into Downloads;
 documents always save as files even when image delivery uses the clipboard.
+The file endpoint treats the body as opaque bytes, without an extension or MIME-type
+allowlist: videos, ZIP archives, and unknown binary formats all use this path.
 Existing text/image endpoints and iOS clients retain their behavior. Update the
 desktop receiver together with the Android app to enable ordinary file uploads.
 

@@ -7,6 +7,7 @@ verify that all `/transfer/*` endpoints require and validate the signature heade
 from __future__ import annotations
 
 import base64
+import io
 import os
 import sys
 import unittest
@@ -22,6 +23,7 @@ import datetime
 import ipaddress
 import uuid
 import tempfile
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
@@ -32,8 +34,12 @@ from instant_sharing.contracts import (
     TRANSFER_FILE_PATH,
     TRANSFER_MANIFEST_PATH,
     TRANSFER_TEXT_PATH,
+    TRUST_HANDSHAKE_PATH,
+    PayloadClass,
+    SessionState,
+    TrustMode,
 )
-from instant_sharing.https_bootstrap import _Deps
+from instant_sharing.https_bootstrap import _Deps, _build_app
 from instant_sharing.https_tls_server import _build_tls_app
 from instant_sharing.trust_server import TrustSessionRegistry
 from instant_sharing.delivery import InstantShareDeliveryService
@@ -185,6 +191,81 @@ class TestTLSServerSignatureAuth(unittest.TestCase):
                 self.assertEqual(excess.json()["error_code"], "TRANSFER_LIMIT_EXCEEDED")
                 self.assertEqual((Path(directory) / "document.txt").read_bytes(), b"original document")
                 self.assertEqual((Path(directory) / "document-2.txt").read_bytes(), b"")
+
+    def test_binary_uploads_preserve_bytes_for_first_share_and_trusted_revisit(self) -> None:
+        binary = bytes(range(256)) * 1024
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
+            zipped.writestr("payload.bin", binary)
+        cases = (
+            ("video.mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42" + binary),
+            ("archive.zip", "application/zip", archive.getvalue()),
+            ("unknown.bin", "application/octet-stream", binary),
+        )
+        for trust_mode in (TrustMode.FIRST_SHARE, TrustMode.TRUSTED_DIRECT):
+            with self.subTest(trust_mode=trust_mode), tempfile.TemporaryDirectory() as directory:
+                registry = InstantShareSessionRegistry()
+                trusts = TrustSessionRegistry()
+                delivery = InstantShareDeliveryService(
+                    image_delivery_mode="clipboard", downloads_dir=Path(directory),
+                )
+                deps = _Deps(
+                    trust_session_registry=trusts,
+                    session_registry=registry,
+                    transfer_handler=TransferHandler(session_registry=registry, delivery_service=delivery),
+                    orchestrator=InstantShareReceiverOrchestrator(
+                        session_registry=registry, delivery_service=delivery, trust_session_registry=trusts,
+                    ),
+                )
+                with TestClient(_build_tls_app(deps)) as client, self._patch_cert():
+                    if trust_mode is TrustMode.FIRST_SHARE:
+                        with TestClient(_build_app(deps)) as bootstrap:
+                            response = bootstrap.post(
+                                TRUST_HANDSHAKE_PATH,
+                                headers={
+                                    "X-Session-Id": self.SESSION_ID,
+                                    "X-Correlation-Id": self.SESSION_ID,
+                                },
+                                json={
+                                    "mobile_dh_public_key": _base64url_encode(os.urandom(32)),
+                                    "mobile_nonce": _base64url_encode(os.urandom(32)),
+                                    "payload_class": "file",
+                                    "target_intent": "clipboard_or_file",
+                                    "trust_mode": trust_mode.value,
+                                },
+                            )
+                        self.assertEqual(response.status_code, 200, response.text)
+                        # Trust confirmation has its own protocol tests; begin at its completed state.
+                        trusts.require_session(self.SESSION_ID).mark_trusted()
+
+                    for index, (filename, content_type, content) in enumerate(cases, start=1):
+                        with self.subTest(filename=filename):
+                            response = client.post(
+                                TRANSFER_FILE_PATH,
+                                content=(
+                                    content[offset:offset + 8192]
+                                    for offset in range(0, len(content), 8192)
+                                ),
+                                headers={
+                                    **self._headers(),
+                                    "Content-Type": content_type,
+                                    "X-Instant-Share-Filename": filename,
+                                    "X-File-Count": str(len(cases)),
+                                },
+                            )
+                            self.assertEqual(response.status_code, 200, response.text)
+                            self.assertIs(response.json()["accepted"], True)
+                            self.assertEqual(response.json()["bytes_received"], len(content))
+                            self.assertEqual((Path(directory) / filename).read_bytes(), content)
+                            session = registry.require_session(self.SESSION_ID)
+                            self.assertEqual(session.connection_config.metadata.payload_class, PayloadClass.FILE)
+                            self.assertEqual(session.connection_config.metadata.trust_mode, trust_mode)
+                            self.assertEqual(session.received_count, index)
+                            self.assertEqual(
+                                session.state,
+                                SessionState.DONE if index == len(cases) else SessionState.TRANSFERRING,
+                            )
+                self.assertEqual(len(list(Path(directory).iterdir())), len(cases))
 
     def test_file_upload_rejects_path_traversal_and_invalid_batch_counts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
