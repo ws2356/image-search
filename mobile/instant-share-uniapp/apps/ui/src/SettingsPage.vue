@@ -14,7 +14,7 @@ defineEmits<{ back: []; forget: [deviceId: string] }>();
 <template>
   <section aria-label="设置">
     <header class="settings-heading">
-      <VanButton plain icon="arrow-left" @click="$emit('back')">返回首页</VanButton>
+      <VanButton plain icon="arrow-left" @click="$emit('back')">返回</VanButton>
       <h1>设置</h1>
     </header>
     <section class="card" aria-label="信任设备">

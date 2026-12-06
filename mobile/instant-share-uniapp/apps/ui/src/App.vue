@@ -112,7 +112,7 @@ onUnmounted(() => {
       <span class="brand-mark" aria-hidden="true"><VanIcon name="exchange" /></span>
       <div class="brand-copy"><h1>SnapGet</h1><p>手机与电脑，直接分享</p></div>
       <VanTag plain type="primary">局域网</VanTag>
-      <VanButton class="settings-button" icon="setting-o" aria-label="设置" :disabled="!!flow || state.busy" @click="settingsOpen = true" />
+      <VanButton class="settings-button" icon="setting-o" aria-label="设置" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
       请在 SnapGet Android App 中使用。浏览器可预览页面。
@@ -123,7 +123,7 @@ onUnmounted(() => {
       <p>{{ state.snapshot.entryError }}</p>
       <VanButton size="small" plain @click="controller.action('clearError')">知道了</VanButton>
     </section>
-    <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
+    <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy || active" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
     <section v-else-if="flow" class="flow" aria-label="当前分享">
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>

@@ -568,7 +568,7 @@ try {
   await click("删除本地信任");
   await until(async () => (await body()).includes("首次发送时输入电脑显示的 PIN"), "trust removal");
   await record("trust-removed");
-  await click("返回首页");
+  await click("返回");
   const canceledLink = new URL("https://dl.boldman.net/share");
   canceledLink.search = new URLSearchParams({ ips: "192.0.2.1", p: "1", sp: "1", sid: "cancel-host-test", opt: "123456" });
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", canceledLink.toString());
