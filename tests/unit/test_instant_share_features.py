@@ -75,6 +75,15 @@ class TestInstantShareFeatures(unittest.TestCase):
         self.assertIs(self.query(FEATURE_MOBILE_TO_PC_FILE_UPLOAD).json()["features"]
                       [FEATURE_MOBILE_TO_PC_FILE_UPLOAD], False)
 
+    def test_feature_response_tracks_transfer_server_stop_and_restart(self):
+        for available in (True, False, True):
+            with self.subTest(available=available):
+                self.deps.transfer_available = lambda: available
+                response = self.query(FEATURE_MOBILE_TO_PC_FILE_UPLOAD)
+                self.assertEqual(response.status_code, 200)
+                self.assertIs(response.json()["features"][FEATURE_MOBILE_TO_PC_FILE_UPLOAD], available)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+
     def test_queries_do_not_create_trust_or_transfer_sessions_or_pin_requests(self):
         for _ in range(2):
             self.query(FEATURE_MOBILE_TO_PC_FILE_UPLOAD, "future.feature")

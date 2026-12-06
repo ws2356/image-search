@@ -29,6 +29,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from instant_sharing.contracts import (
+    FEATURES_PATH,
+    FEATURE_MOBILE_TO_PC_FILE_UPLOAD,
     TRANSFER_DOWNLOAD_PATH,
     TRANSFER_IMAGE_PATH,
     TRANSFER_FILE_PATH,
@@ -284,6 +286,43 @@ class TestTLSServerSignatureAuth(unittest.TestCase):
                     headers={**self._headers(), "X-Instant-Share-Filename": "../escape.txt"})
                 self.assertEqual(traversal.json()["error_code"], "DELIVERY_PATH_INVALID")
                 self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_positive_file_feature_query_is_backed_by_a_working_binary_upload(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            registry = InstantShareSessionRegistry()
+            delivery = InstantShareDeliveryService(downloads_dir=Path(directory))
+            deps = _Deps(
+                trust_session_registry=TrustSessionRegistry(),
+                session_registry=registry,
+                transfer_handler=TransferHandler(session_registry=registry, delivery_service=delivery),
+                orchestrator=InstantShareReceiverOrchestrator(
+                    session_registry=registry, delivery_service=delivery,
+                ),
+                transfer_available=lambda: True,
+            )
+            with TestClient(_build_app(deps)) as bootstrap, \
+                    TestClient(_build_tls_app(deps)) as transfer, self._patch_cert():
+                query = bootstrap.get(FEATURES_PATH, params={"feature": FEATURE_MOBILE_TO_PC_FILE_UPLOAD})
+                self.assertEqual(query.status_code, 200)
+                self.assertIs(query.json()["features"][FEATURE_MOBILE_TO_PC_FILE_UPLOAD], True)
+                self.assertEqual(registry.get_active_sessions(), [])
+                self.assertEqual(list(Path(directory).iterdir()), [])
+
+                content = bytes(range(256)) * 1024
+                response = transfer.post(
+                    TRANSFER_FILE_PATH,
+                    content=content,
+                    headers={
+                        **self._headers(),
+                        "Content-Type": "application/octet-stream",
+                        "X-Instant-Share-Filename": "binary.bin",
+                        "X-File-Count": "1",
+                    },
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertIs(response.json()["accepted"], True)
+                self.assertEqual((Path(directory) / "binary.bin").read_bytes(), content)
+                self.assertEqual(registry.require_session(self.SESSION_ID).state, SessionState.DONE)
 
     def test_transfer_manifest_requires_signature(self) -> None:
         app = _build_tls_app(self.deps)
