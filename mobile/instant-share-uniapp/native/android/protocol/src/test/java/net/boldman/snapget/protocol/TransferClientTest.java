@@ -93,7 +93,7 @@ class TransferClientTest {
     void queriesLegacyUnsupportedAndUpgradedPcWithoutStartingPairing() throws Exception {
         JsonObject before = featureMode("supported");
         try (FeatureQueryClient client = new FeatureQueryClient(Arrays.asList("127.0.0.1"), httpPort)) {
-            for (String mode : Arrays.asList("old", "unsupported", "supported")) {
+            for (String mode : Arrays.asList("old", "old405", "unsupported", "supported")) {
                 featureMode(mode);
                 assertEquals("supported".equals(mode) ? FeatureQueryClient.Status.SUPPORTED :
                     FeatureQueryClient.Status.UNSUPPORTED,
@@ -103,7 +103,7 @@ class TransferClientTest {
             JsonObject after = featureMode("supported");
             assertEquals(before.get("handshakes"), after.get("handshakes"));
             assertEquals(before.get("uploadRequests"), after.get("uploadRequests"));
-            assertEquals(before.get("featureQueries").getAsInt() + 3, after.get("featureQueries").getAsInt());
+            assertEquals(before.get("featureQueries").getAsInt() + 4, after.get("featureQueries").getAsInt());
         }
     }
 

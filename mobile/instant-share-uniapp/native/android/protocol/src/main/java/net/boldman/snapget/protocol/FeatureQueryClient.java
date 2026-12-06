@@ -108,7 +108,7 @@ public final class FeatureQueryClient implements AutoCloseable {
             connection.setRequestProperty("Accept", "application/json");
             int status = connection.getResponseCode();
             requireOpen();
-            if (status == 404) return new Result(requested);
+            if (status == 404 || status == 405) return new Result(requested);
             if (status != 200) throw new IOException("Feature query returned HTTP " + status);
             JsonObject features;
             try (InputStream input = connection.getInputStream()) {

@@ -282,7 +282,7 @@ async function featureChecks(control) {
     const before = await featureState(mode);
     await selectComputer();
     await click("发送到选中的电脑");
-    await until(async () => (await body()).includes(mode === "old" || mode === "unsupported"
+    await until(async () => (await body()).includes(["old", "old405", "unsupported"].includes(mode)
       ? "请更新电脑端软件后重试" : "请检查连接后重试"), `feature query ${mode}`);
     const after = await featureState();
     assert.equal(after.featureQueries, before.featureQueries + 1);
@@ -326,6 +326,9 @@ async function featureChecks(control) {
   })()`);
   await click("返回");
   await blocked("old");
+  await retained();
+  await click("移除");
+  await blocked("old405");
   await retained();
   await click("移除");
   await blocked("unsupported", true, "-untrusted");

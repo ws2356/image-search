@@ -98,12 +98,16 @@ class FeatureQueryClientTest {
         }
     }
 
-    @Test
-    void treats404WithoutJsonAsOldDesktop() throws Exception {
-        status = 404;
-        body = "<html>Not found</html>";
+    @ParameterizedTest
+    @ValueSource(ints = {404, 405})
+    void treatsMissingFeatureQueryWithoutJsonAsOldDesktop(int responseStatus) throws Exception {
+        status = responseStatus;
+        body = "<html>Feature query unavailable</html>";
+        List<String> requested = Arrays.asList(files.get(0), "future.feature");
         try (FeatureQueryClient client = client()) {
-            assertEquals(FeatureQueryClient.Status.UNSUPPORTED, client.query(files).status);
+            FeatureQueryClient.Result result = client.query(requested);
+            assertEquals(FeatureQueryClient.Status.UNSUPPORTED, result.status);
+            assertEquals(requested, result.unsupportedFeatures);
         }
     }
 
@@ -135,10 +139,11 @@ class FeatureQueryClientTest {
         }
     }
 
-    @Test
-    void retriesQueryWithoutCachingAndSeesPcUpgrade() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {404, 405})
+    void retriesQueryWithoutCachingAndSeesPcUpgrade(int responseStatus) throws Exception {
         try (FeatureQueryClient client = client()) {
-            status = 404;
+            status = responseStatus;
             assertEquals(FeatureQueryClient.Status.UNSUPPORTED, client.query(files).status);
             status = 200;
             assertEquals(FeatureQueryClient.Status.SUPPORTED, client.query(files).status);

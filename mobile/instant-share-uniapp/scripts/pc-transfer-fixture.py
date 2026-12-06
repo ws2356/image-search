@@ -145,7 +145,7 @@ def run(directory: Path) -> None:
         def do_GET(self) -> None:
             if self.path.startswith("/features/"):
                 mode = self.path.removeprefix("/features/")
-                if mode not in ("supported", "old", "unsupported", "error", "invalid", "delayed"):
+                if mode not in ("supported", "old", "old405", "unsupported", "error", "invalid", "delayed"):
                     self.send_error(400)
                     return
                 feature_mode["value"] = mode
@@ -190,6 +190,8 @@ def run(directory: Path) -> None:
                 mode = feature_mode["value"]
                 if mode == "old":
                     return JSONResponse({"detail": "Not Found"}, status_code=404)
+                if mode == "old405":
+                    return JSONResponse({"detail": "Method Not Allowed"}, status_code=405, headers={"Allow": "POST"})
                 if mode == "error":
                     return JSONResponse({"detail": "Unavailable"}, status_code=503)
                 if mode == "invalid":
