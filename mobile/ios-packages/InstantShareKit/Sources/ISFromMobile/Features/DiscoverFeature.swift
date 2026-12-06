@@ -107,6 +107,9 @@ public struct DiscoverFeature {
                 return .none
 
             case .send:
+                guard state.selectedDevice != nil, !context.isLoadingSharedItems, !context.sharedItems.isEmpty else {
+                    return .none
+                }
                 // targetDevice set from selectDevice; sessionId reinit from onAppear
                 // Payload is already loaded by FlowFeature into context.sharedItems
                 return .send(.delegate(.didStartPendingRevisit))

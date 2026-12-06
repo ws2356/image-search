@@ -28,7 +28,8 @@ struct DiscoverView: View {
                     isLoading: store.isProcessing,
                     action: { store.send(.send) }
                 )
-                .disabled(!(store.selectedDevice != nil && !context.isLoadingSharedItems && !store.isProcessing))
+                .disabled(store.selectedDevice == nil || context.isLoadingSharedItems
+                    || context.sharedItems.isEmpty || store.isProcessing)
             }
             .padding(DesignSystem.Spacing.xl)
             .background(Color(.systemBackground))
@@ -42,9 +43,13 @@ struct DiscoverView: View {
         WithPerceptionTracking {
             CardView {
                 HStack(spacing: DesignSystem.Spacing.md) {
-                    Image(systemName: payloadIcon)
-                        .font(.title2)
-                        .foregroundStyle(DesignSystem.Colors.primary)
+                    if context.isLoadingSharedItems {
+                        ProgressView()
+                    } else {
+                        Image(systemName: payloadIcon)
+                            .font(.title2)
+                            .foregroundStyle(DesignSystem.Colors.primary)
+                    }
                     VStack(alignment: .leading, spacing: DesignSystem.Spacing.xs) {
                         DSText(text: payloadTitle, style: .h4)
                         DSText(text: payloadSubtitle, style: .caption)
@@ -133,11 +138,13 @@ struct DiscoverView: View {
         case .text: return "text.alignleft"
         case .link: return "link"
         case .images: return "photo"
-        case .files: return "doc"
+        case .files(let files):
+            return files.first?.contentType.hasPrefix("video/") == true ? "video" : "doc"
         }
     }
 
     private var payloadTitle: String {
+        if context.isLoadingSharedItems { return "Loading shared content..." }
         switch context.sharedItems {
         case .text(let text):
             return text.count > 50 ? String(text.prefix(50)) + "..." : text
@@ -145,12 +152,13 @@ struct DiscoverView: View {
             return url.count > 60 ? String(url.prefix(60)) + "..." : url
         case .images(let images):
             return images.count > 1 ? "\(images.count) Images" : "Image"
-        case .files:
-            return "File"
+        case .files(let files):
+            return files.count == 1 ? files[0].filename : "\(files.count) Files"
         }
     }
 
     private var payloadSubtitle: String {
+        if context.isLoadingSharedItems { return "Please wait" }
         switch context.sharedItems {
         case .text(let text):
             return "\(text.count) characters"
@@ -158,8 +166,9 @@ struct DiscoverView: View {
             return url
         case .images(let images):
             return images.count > 1 ? "\(images.count) images" : "1 image"
-        case .files:
-            return "File"
+        case .files(let files):
+            let size = files.compactMap(\.fileSizeBytes).reduce(0, +)
+            return size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "File"
         }
     }
 }

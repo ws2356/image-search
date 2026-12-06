@@ -24,8 +24,7 @@ public struct InstantSharePayloadEnvelope: Codable, Sendable {
     public var targetIntent: String {
         switch payloadType {
         case .text, .link: return "clipboard_only"
-        case .image: return "clipboard_or_file"
-        case .video, .file: return "file_only"
+        case .image, .video, .file: return "clipboard_or_file"
         }
     }
 }
@@ -83,29 +82,39 @@ struct InstantSharePayloadExtractor {
         if supportedLinkTypes.contains(typeIdentifier) { return .link }
         if supportedImageTypes.contains(typeIdentifier) { return .image }
         if supportedVideoTypes.contains(typeIdentifier) { return .video }
-        if UTType(typeIdentifier)?.conforms(to: .data) == true { return .file }
+        if let type = UTType(typeIdentifier) {
+            if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
+            if type.conforms(to: .image) { return .image }
+            if type.conforms(to: .data) { return .file }
+        }
         return nil
     }
 
     static func extract(from extensionItems: [NSExtensionItem]) async throws -> [InstantSharePayloadEnvelope] {
         var envelopes: [InstantSharePayloadEnvelope] = []
+        var succeeded = false
+        defer {
+            if !succeeded { removeTemporaryFiles(envelopes.compactMap(\.fileURL)) }
+        }
         for item in extensionItems {
             guard let attachments = item.attachments else { continue }
             for provider in attachments {
-                if let textEnvelope = try await extractText(from: provider) {
-                    envelopes.append(textEnvelope)
-                    continue
-                }
-                if let linkEnvelope = try await extractLink(from: provider) {
-                    envelopes.append(linkEnvelope)
+                try Task.checkCancellation()
+                // Photos may offer captions, URLs, or previews alongside the original video.
+                if let videoEnvelope = try await extractMedia(from: provider, preferredType: .video) {
+                    envelopes.append(videoEnvelope)
                     continue
                 }
                 if let imageEnvelope = try await extractMedia(from: provider, preferredType: .image) {
                     envelopes.append(imageEnvelope)
                     continue
                 }
-                if let videoEnvelope = try await extractMedia(from: provider, preferredType: .video) {
-                    envelopes.append(videoEnvelope)
+                if let linkEnvelope = try await extractLink(from: provider) {
+                    envelopes.append(linkEnvelope)
+                    continue
+                }
+                if let textEnvelope = try await extractText(from: provider) {
+                    envelopes.append(textEnvelope)
                     continue
                 }
                 if let fileEnvelope = try await extractFile(from: provider) {
@@ -119,7 +128,19 @@ struct InstantSharePayloadExtractor {
         guard envelopes.count <= Self.maxBatchSize else {
             throw InstantSharePayloadExtractorError.batchSizeExceeded(limit: Self.maxBatchSize)
         }
+        try Task.checkCancellation()
+        succeeded = true
         return envelopes
+    }
+
+    nonisolated static func removeTemporaryFiles(_ urls: [URL]) {
+        let temporaryDirectory = FileManager.default.temporaryDirectory.standardizedFileURL
+        for url in urls {
+            let directory = url.deletingLastPathComponent().standardizedFileURL
+            guard directory.deletingLastPathComponent() == temporaryDirectory,
+                  directory.lastPathComponent.hasPrefix("snapget-") else { continue }
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 
     private static func loadItem(provider: NSItemProvider, typeIdentifier: String) async throws -> Any {
@@ -127,6 +148,13 @@ struct InstantSharePayloadExtractor {
             provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
                 if let error = error {
                     continuation.resume(throwing: error)
+                } else if let url = item as? URL, url.isFileURL {
+                    // Provider-owned URLs may expire as soon as this callback returns.
+                    do {
+                        continuation.resume(returning: try copySharedFile(url))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 } else if let item = item {
                     nonisolated(unsafe) let unsafeItem = item as Any
                     continuation.resume(returning: unsafeItem)
@@ -137,29 +165,59 @@ struct InstantSharePayloadExtractor {
         }
     }
 
-    private static func loadInPlaceFile(provider: NSItemProvider, typeIdentifier: String) async throws -> URL {
+    private static func loadFile(provider: NSItemProvider, typeIdentifier: String) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            provider.loadInPlaceFileRepresentation(forTypeIdentifier: typeIdentifier) { url, _, error in
+            provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
                 if let error = error {
                     continuation.resume(throwing: error)
                 } else if let url = url {
-                    let tempURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent(UUID().uuidString)
-                        .appendingPathExtension(url.pathExtension)
                     do {
-                        try FileManager.default.copyItem(at: url, to: tempURL)
+                        let tempURL = try copySharedFile(url)
                         continuation.resume(returning: tempURL)
                     } catch {
                         continuation.resume(throwing: InstantSharePayloadExtractorError.unreadableContent(
-                            "Failed to copy in-place file: \(error.localizedDescription)"
+                            "Failed to copy shared file: \(error.localizedDescription)"
                         ))
                     }
                 } else {
                     continuation.resume(throwing: InstantSharePayloadExtractorError.unreadableContent(
-                        "loadInPlaceFileRepresentation returned nil"
+                        "loadFileRepresentation returned nil"
                     ))
                 }
             }
+        }
+    }
+
+    private static nonisolated func copySharedFile(_ url: URL) throws -> URL {
+        let destination = try temporaryFileURL(filename: url.lastPathComponent)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            try FileManager.default.copyItem(at: url, to: destination)
+            return destination
+        } catch {
+            removeTemporaryFiles([destination])
+            throw error
+        }
+    }
+
+    private nonisolated static func temporaryFileURL(filename: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("snapget-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent(filename)
+    }
+
+    private nonisolated static func writeTemporaryFile(_ data: Data, filename: String) throws -> URL {
+        let url = try temporaryFileURL(filename: filename)
+        do {
+            try data.write(to: url)
+            return url
+        } catch {
+            removeTemporaryFiles([url])
+            throw error
         }
     }
 
@@ -171,6 +229,8 @@ struct InstantSharePayloadExtractor {
         let text: String
         if let string = result as? String {
             text = string
+        } else if let url = result as? URL, url.isFileURL {
+            return try fileEnvelope(at: url)
         } else if let url = result as? URL {
             text = url.absoluteString
         } else if let data = result as? Data, let decoded = String(data: data, encoding: .utf8) {
@@ -194,7 +254,9 @@ struct InstantSharePayloadExtractor {
 
         let result = try await loadItem(provider: provider, typeIdentifier: typeIdentifier)
         let urlString: String
-        if let url = result as? URL {
+        if let url = result as? URL, url.isFileURL {
+            return try fileEnvelope(at: url)
+        } else if let url = result as? URL {
             urlString = url.absoluteString
         } else if let string = result as? String {
             urlString = string
@@ -215,68 +277,79 @@ struct InstantSharePayloadExtractor {
         from provider: NSItemProvider,
         preferredType: InstantSharePayloadType
     ) async throws -> InstantSharePayloadEnvelope? {
-        let typeSet: Set<String> = preferredType == .image ? supportedImageTypes : supportedVideoTypes
-        let matchingType = typeSet.first { provider.hasItemConformingToTypeIdentifier($0) }
+        let matchingType = provider.registeredTypeIdentifiers.first {
+            classify(typeIdentifier: $0) == preferredType
+        }
         guard let typeIdentifier = matchingType else { return nil }
 
         let fileURL: URL
         do {
-            fileURL = try await loadInPlaceFile(provider: provider, typeIdentifier: typeIdentifier)
+            fileURL = try await loadFile(provider: provider, typeIdentifier: typeIdentifier)
         } catch {
             let result = try await loadItem(provider: provider, typeIdentifier: typeIdentifier)
             if let url = result as? URL {
                 fileURL = url
             } else if let data = result as? Data {
-                let tempURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString)
-                    .appendingPathExtension(preferredType == .image ? "jpg" : "mp4")
-                try data.write(to: tempURL)
-                fileURL = tempURL
+                let ext = UTType(typeIdentifier)?.preferredFilenameExtension
+                    ?? (preferredType == .image ? "jpg" : "mp4")
+                fileURL = try writeTemporaryFile(data, filename: "share.\(ext)")
             } else if let image = result as? UIImage, let data = image.pngData() {
-                let tempURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString)
-                    .appendingPathExtension("png")
-                try data.write(to: tempURL)
-                fileURL = tempURL
+                fileURL = try writeTemporaryFile(data, filename: "share.png")
             } else {
                 throw InstantSharePayloadExtractorError.unreadableContent("media provider returned unexpected type")
             }
         }
 
-        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-
-        return InstantSharePayloadEnvelope(
-            payloadType: preferredType,
-            textContent: nil,
-            fileURL: fileURL,
-            filename: fileURL.lastPathComponent,
-            contentType: typeIdentifier,
-            fileSizeBytes: fileSize
-        )
+        return try fileEnvelope(at: fileURL, payloadType: preferredType, typeIdentifier: typeIdentifier)
     }
 
     private static func extractFile(from provider: NSItemProvider) async throws -> InstantSharePayloadEnvelope? {
-        guard provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) else { return nil }
+        guard let typeIdentifier = provider.registeredTypeIdentifiers.first(where: {
+            UTType($0)?.conforms(to: .data) == true
+        }) else { return nil }
 
         let url: URL
         do {
-            url = try await loadInPlaceFile(provider: provider, typeIdentifier: UTType.data.identifier)
+            url = try await loadFile(provider: provider, typeIdentifier: typeIdentifier)
         } catch {
-            let result = try await loadItem(provider: provider, typeIdentifier: UTType.data.identifier)
-            guard let fallbackURL = result as? URL else { return nil }
-            url = fallbackURL
+            let result = try await loadItem(provider: provider, typeIdentifier: typeIdentifier)
+            if let fallbackURL = result as? URL, fallbackURL.isFileURL {
+                url = fallbackURL
+            } else if let data = result as? Data {
+                let ext = UTType(typeIdentifier)?.preferredFilenameExtension ?? "bin"
+                let filename = provider.suggestedName.map { URL(fileURLWithPath: $0).lastPathComponent }
+                    ?? "share.\(ext)"
+                url = try writeTemporaryFile(data, filename: filename)
+            } else {
+                throw InstantSharePayloadExtractorError.unreadableContent("file provider returned unexpected type")
+            }
         }
 
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        return try fileEnvelope(at: url, typeIdentifier: typeIdentifier)
+    }
+
+    private static func fileEnvelope(
+        at url: URL,
+        payloadType: InstantSharePayloadType = .file,
+        typeIdentifier: String? = nil
+    ) throws -> InstantSharePayloadEnvelope {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        } catch {
+            removeTemporaryFiles([url])
+            throw error
+        }
         let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
 
         return InstantSharePayloadEnvelope(
-            payloadType: .file,
+            payloadType: payloadType,
             textContent: nil,
             fileURL: url,
             filename: url.lastPathComponent,
-            contentType: UTType(filenameExtension: url.pathExtension)?.identifier ?? "application/octet-stream",
+            contentType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                ?? typeIdentifier.flatMap { UTType($0)?.preferredMIMEType }
+                ?? "application/octet-stream",
             fileSizeBytes: fileSize
         )
     }

@@ -38,6 +38,8 @@ public struct FlowFeature {
     @CasePathable
     public enum Action {
         case onAppear
+        case sharedItemsLoaded([InstantSharePayloadEnvelope])
+        case sharedItemsFailed(String)
         case destination(DestinationAction)
         
         @CasePathable
@@ -56,6 +58,8 @@ public struct FlowFeature {
     @Dependency(\.payloadExtractor) var payloadExtractor
     @Dependency(\.identityClient) var identityClient
     @Shared(.instantShareContext) var context
+
+    private enum CancelID { case extract }
     
     public init() {}
 
@@ -69,44 +73,42 @@ public struct FlowFeature {
                     state.destination = .discover(DiscoverFeature.State())
                 }
                 
-                return .run { [context = $context, extensionContext, identityClient, payloadExtractor] _ in
+                let previousFiles = context.sharedItems.fileURLs
+                $context.withLock {
+                    $0.isLoadingSharedItems = true
+                    $0.sharedItems = .text("")
+                }
+                return .run { [extensionContext, identityClient, payloadExtractor, previousFiles] send in
+                    if !previousFiles.isEmpty { payloadExtractor.cleanup(previousFiles) }
                     try? await identityClient.initialize()
+                    let inputItems = await extensionContext.getInputItems()
+                    let envelopes = try await payloadExtractor.extract(inputItems)
+                    await send(.sharedItemsLoaded(envelopes))
+                } catch: { error, send in
+                    await send(.sharedItemsFailed(error.localizedDescription))
+                }
+                .cancellable(id: CancelID.extract, cancelInFlight: true)
 
-                    let extractTask = await MainActor.run {
-                        Task {
-                            let inputItems = await extensionContext.getInputItems()
-                            return try? await payloadExtractor.extract(inputItems)
-                        }
+            case .sharedItemsLoaded(let envelopes):
+                do {
+                    let items = try SharedItems(envelopes: envelopes)
+                    $context.withLock {
+                        $0.sharedItems = items
+                        $0.isLoadingSharedItems = false
                     }
-                    if let envelopes = try? await extractTask.value {
-                        context.withLock { value in
-                            if let textEnvelope = envelopes.first(where: { $0.payloadType == .text }),
-                               let text = textEnvelope.textContent {
-                                value.sharedItems = .text(text)
-                            } else if let linkEnvelope = envelopes.first(where: { $0.payloadType == .link }),
-                                      let urlString = linkEnvelope.textContent {
-                                value.sharedItems = .link(urlString)
-                            } else {
-                                let images = envelopes
-                                    .filter { $0.payloadType == .image }
-                                    .compactMap { env -> SharedImage? in
-                                        guard let url = env.fileURL else { return nil }
-                                        return SharedImage(
-                                            fileURL: url,
-                                            filename: env.filename ?? "image",
-                                            contentType: env.contentType ?? "image/jpeg"
-                                        )
-                                    }
-                                if !images.isEmpty {
-                                    value.sharedItems = .images(images)
-                                }
-                            }
-                        }
-                    } else {
-                        LocalLog.error("[FlowFeature] failed to load envelopes")
+                    return .none
+                } catch {
+                    let urls = envelopes.compactMap(\.fileURL)
+                    return .run { [payloadExtractor] send in
+                        if !urls.isEmpty { payloadExtractor.cleanup(urls) }
+                        await send(.sharedItemsFailed(error.localizedDescription))
                     }
                 }
 
+            case .sharedItemsFailed(let message):
+                $context.withLock { $0.isLoadingSharedItems = false }
+                state.destination = .error(ErrorFeature.State(message: message))
+                return .none
 
             // 🌟 匹配路径变短了，没有了 .presented
             case .destination(.discover(.delegate(.didStartPendingRevisit))):
@@ -119,9 +121,7 @@ public struct FlowFeature {
 
             // 自定义取消按钮事件
             case .destination(.auth(.delegate(.authCancelled))):
-                return .run { [extensionContext] _ in
-                    await extensionContext.cancelRequest(error: nil)
-                }
+                return finishSharing(cancelled: true)
 
             case .destination(.pendingRevisit(.delegate(.revisitSucceeded(let message)))):
                 state.destination = .completion(CompletionFeature.State())
@@ -139,11 +139,6 @@ public struct FlowFeature {
                 state.destination = .error(ErrorFeature.State(message: message))
                 return .none
                 
-            case .destination(.auth(.delegate(.authCancelled))):
-                return .run { [extensionContext] _ in
-                    await extensionContext.cancelRequest(error: nil)
-                }
-                
             case .destination(.transfer(.delegate(.transferSucceeded))):
                 state.destination = .completion(CompletionFeature.State())
                 return .none
@@ -153,18 +148,14 @@ public struct FlowFeature {
                 return .none
                 
             case .destination(.completion(.delegate(.done))):
-                return .run { [extensionContext] send in
-                    await extensionContext.completeRequest()
-                }
+                return finishSharing(cancelled: false)
                 
             case .destination(.error(.delegate(.retry))):
                 state.destination = .discover(DiscoverFeature.State())
-                return .none
+                return .send(.onAppear)
                 
             case .destination(.error(.delegate(.cancel))):
-                return .run { [extensionContext] send in
-                    await extensionContext.cancelRequest(error: nil)
-                }
+                return finishSharing(cancelled: true)
             default:
                 return .none
             }
@@ -178,6 +169,21 @@ public struct FlowFeature {
             Scope(state: \.completion, action: \.completion) { CompletionFeature() }
             Scope(state: \.error, action: \.error) { ErrorFeature() }
         }
+    }
+
+    private func finishSharing(cancelled: Bool) -> Effect<Action> {
+        let urls = context.sharedItems.fileURLs
+        return .concatenate(
+            .cancel(id: CancelID.extract),
+            .run { [extensionContext, payloadExtractor] _ in
+                if !urls.isEmpty { payloadExtractor.cleanup(urls) }
+                if cancelled {
+                    await extensionContext.cancelRequest(error: nil)
+                } else {
+                    await extensionContext.completeRequest()
+                }
+            }
+        )
     }
 }
 #endif

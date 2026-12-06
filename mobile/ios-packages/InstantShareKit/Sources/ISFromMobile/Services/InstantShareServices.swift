@@ -12,6 +12,7 @@ enum InstantShareProtocol {
     static let trustConfirmPath = "/trust/confirm"
     static let transferTextPath = "/transfer/text"
     static let transferImagePath = "/transfer/image"
+    static let transferFilePath = "/transfer/file"
     static let transferDownloadPath = "/transfer/download"
     static let payloadTextPath = "/payload/text"
     static let payloadImagePath = "/payload/image"
@@ -24,6 +25,7 @@ enum InstantSharePayloadClass: String, Codable, Sendable, CaseIterable {
     case text
     case link
     case image
+    case file
 }
 
 enum InstantShareTargetIntent: String, Codable, Sendable, CaseIterable {

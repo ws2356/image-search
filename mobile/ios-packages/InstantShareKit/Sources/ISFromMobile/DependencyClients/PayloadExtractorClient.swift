@@ -12,12 +12,16 @@ import Foundation
 @DependencyClient
 struct PayloadExtractorClient {
     var extract: @Sendable @MainActor (_ extensionItems: [NSExtensionItem]) async throws -> [InstantSharePayloadEnvelope]
+    var cleanup: @Sendable (_ urls: [URL]) -> Void
 }
 
 extension PayloadExtractorClient: DependencyKey {
     static let liveValue = PayloadExtractorClient(
         extract: { items in
             try await InstantSharePayloadExtractor.extract(from: items)
+        },
+        cleanup: { urls in
+            InstantSharePayloadExtractor.removeTemporaryFiles(urls)
         }
     )
 }

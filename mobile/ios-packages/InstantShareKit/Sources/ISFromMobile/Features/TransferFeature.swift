@@ -88,8 +88,13 @@ public struct TransferFeature {
                                 peerDeviceName: deviceName
                             )
                         }
-                    case .files:
-                        break
+                    case .files(let files):
+                        try await uploadClient.uploadFiles(
+                            hosts: hosts, port: tlsPort,
+                            sessionID: sessionId, correlationID: sessionId,
+                            urls: files.map { ($0.fileURL, $0.filename, $0.contentType) },
+                            peerDeviceName: deviceName
+                        )
                     }
 
                     await send(.transferCompleted)

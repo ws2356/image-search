@@ -43,6 +43,15 @@ struct UploadClient {
         _ urls: [(fileURL: URL, filename: String, contentType: String)],
         _ peerDeviceName: String?
     ) async throws -> Void
+
+    var uploadFiles: @Sendable (
+        _ hosts: [String],
+        _ port: Int,
+        _ sessionID: String,
+        _ correlationID: String,
+        _ urls: [(fileURL: URL, filename: String, contentType: String)],
+        _ peerDeviceName: String?
+    ) async throws -> Void
 }
 
 extension UploadClient: DependencyKey {
@@ -60,6 +69,10 @@ extension UploadClient: DependencyKey {
                 fileURL: $4, contentType: $5, filename: $6, peerDeviceName: $7
             ) },
             uploadImages: { try await client.uploadImages(
+                hosts: $0, port: $1, sessionID: $2, correlationID: $3,
+                urls: $4, peerDeviceName: $5
+            ) },
+            uploadFiles: { try await client.uploadFiles(
                 hosts: $0, port: $1, sessionID: $2, correlationID: $3,
                 urls: $4, peerDeviceName: $5
             ) }

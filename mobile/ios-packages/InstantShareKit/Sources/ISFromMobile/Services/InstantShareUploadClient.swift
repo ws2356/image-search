@@ -183,12 +183,12 @@ final class InstantShareUploadClient: Sendable {
         request.setValue(sigHeaders.algorithm, forHTTPHeaderField: "X-Session-Signature-Alg")
         request.setValue(sigHeaders.deviceUUID, forHTTPHeaderField: "X-Peer-Device-Id")
 
-        try await performImageUpload(request: request, fileURL: fileURL)
+        try await performBinaryUpload(request: request, fileURL: fileURL)
     }
 
-    /// Core upload logic shared by single and batch image uploads.
+    /// Core upload logic shared by image and ordinary file uploads.
     /// Sets up the TLS delegate, performs the upload, and validates the response.
-    private func performImageUpload(request: URLRequest, fileURL: URL) async throws {
+    private func performBinaryUpload(request: URLRequest, fileURL: URL) async throws {
         let delegate = TlsTrustDelegate(
             appIdentityProvider: appIdentityProvider
         )
@@ -196,7 +196,7 @@ final class InstantShareUploadClient: Sendable {
         do {
             (data, response) = try await urlSession.upload(for: request, fromFile: fileURL, delegate: delegate)
         } catch {
-            LocalLog.error("[UploadClient] uploadImage network error: \(error.localizedDescription)")
+            LocalLog.error("[UploadClient] binary upload network error: \(error.localizedDescription)")
             throw InstantShareUploadClientError.networkError(error)
         }
 
@@ -232,46 +232,72 @@ final class InstantShareUploadClient: Sendable {
         peerDeviceName: String? = nil
     ) async throws {
         try await withHostFallback(hosts: hosts) { host in
-            try await self.uploadImagesSingleHost(
+            try await self.uploadBinaryFilesSingleHost(
                 host: host, port: port, sessionID: sessionID, correlationID: correlationID,
-                urls: urls, peerDeviceName: peerDeviceName
+                urls: urls, peerDeviceName: peerDeviceName, payloadClass: .image
             )
         }
     }
 
-    private func uploadImagesSingleHost(
+    /// Stream original file bytes to the PC without loading large videos into extension memory.
+    func uploadFiles(
+        hosts: [String],
+        port: Int,
+        sessionID: String,
+        correlationID: String,
+        urls: [(fileURL: URL, filename: String, contentType: String)],
+        peerDeviceName: String? = nil
+    ) async throws {
+        guard !urls.isEmpty, urls.count <= 10 else {
+            throw InstantShareUploadClientError.uploadFailed("A file batch must contain 1 to 10 files")
+        }
+        try await withHostFallback(hosts: hosts) { host in
+            try await self.uploadBinaryFilesSingleHost(
+                host: host, port: port, sessionID: sessionID, correlationID: correlationID,
+                urls: urls, peerDeviceName: peerDeviceName, payloadClass: .file
+            )
+        }
+    }
+
+    private func uploadBinaryFilesSingleHost(
         host: String,
         port: Int,
         sessionID: String,
         correlationID: String,
         urls: [(fileURL: URL, filename: String, contentType: String)],
-        peerDeviceName: String?
+        peerDeviceName: String?,
+        payloadClass: InstantSharePayloadClass
     ) async throws {
-        let urlString = "https://\(host):\(port)\(InstantShareProtocol.apiPrefix)/transfer/image"
+        let isFile = payloadClass == .file
+        let path = isFile ? InstantShareProtocol.transferFilePath : InstantShareProtocol.transferImagePath
+        let urlString = "https://\(host):\(port)\(InstantShareProtocol.apiPrefix)\(path)"
         guard let url = URL(string: urlString) else {
             throw InstantShareUploadClientError.uploadFailed("Invalid URL: \(urlString)")
         }
 
-        let imageCount = urls.count
+        let itemCount = urls.count
         let sigHeaders = try await signatureHeaders(for: sessionID)
 
-        for (_, item) in urls.enumerated() {
+        for item in urls {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue(item.contentType, forHTTPHeaderField: "Content-Type")
             request.setValue(sessionID, forHTTPHeaderField: "X-Session-Id")
             request.setValue(correlationID, forHTTPHeaderField: "X-Correlation-Id")
-            request.setValue(item.filename, forHTTPHeaderField: "X-Instant-Share-Filename")
-            request.setValue(String(imageCount), forHTTPHeaderField: "X-Image-Count")
+            let filename = item.filename.addingPercentEncoding(
+                withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            )
+            request.setValue(filename, forHTTPHeaderField: "X-Instant-Share-Filename-Encoded")
+            request.setValue(String(itemCount), forHTTPHeaderField: isFile ? "X-File-Count" : "X-Image-Count")
             if let peerDeviceName {
                 request.setValue(peerDeviceName, forHTTPHeaderField: "X-Peer-Device-Name")
             }
             request.setValue(sigHeaders.signature, forHTTPHeaderField: "X-Session-Signature")
             request.setValue(sigHeaders.algorithm, forHTTPHeaderField: "X-Session-Signature-Alg")
             request.setValue(sigHeaders.deviceUUID, forHTTPHeaderField: "X-Peer-Device-Id")
-            request.timeoutInterval = timeoutInterval
+            request.timeoutInterval = isFile ? max(timeoutInterval, 120) : timeoutInterval
 
-            try await performImageUpload(request: request, fileURL: item.fileURL)
+            try await performBinaryUpload(request: request, fileURL: item.fileURL)
         }
     }
 

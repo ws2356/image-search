@@ -95,10 +95,15 @@ public struct PendingRevisitFeature {
                                     peerDeviceName: deviceName
                                 )
                             }
-                        case .files:
-                            // Files not yet supported in revisit
-                            await send(.delegate(.revisitFailed))
-                            return
+                        case .files(let files):
+                            try await uploadClient.uploadFiles(
+                                hosts: targetDevice.hosts,
+                                port: targetDevice.tlsPort,
+                                sessionID: sessionId,
+                                correlationID: sessionId,
+                                urls: files.map { ($0.fileURL, $0.filename, $0.contentType) },
+                                peerDeviceName: deviceName
+                            )
                         }
                         await send(.delegate(.revisitSucceeded(payloadDescription: payloadDescription)))
                     } catch {
