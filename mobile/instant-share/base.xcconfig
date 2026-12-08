@@ -1,0 +1,6 @@
+// Purpose: Share the SnapGet signing team and policy across build configurations.
+// Author: GPT-5 (Codex)
+// Created: 2026-12-09
+
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = ZU6V838VRQ

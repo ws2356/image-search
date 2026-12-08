@@ -78,7 +78,7 @@ public struct FlowFeature {
                     $0.isLoadingSharedItems = true
                     $0.sharedItems = .text("")
                 }
-                return .run { [extensionContext, identityClient, payloadExtractor, previousFiles] send in
+                return .run { @MainActor [extensionContext, identityClient, payloadExtractor, previousFiles] send in
                     if !previousFiles.isEmpty { payloadExtractor.cleanup(previousFiles) }
                     try? await identityClient.initialize()
                     let inputItems = await extensionContext.getInputItems()

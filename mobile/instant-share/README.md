@@ -10,6 +10,19 @@ app and its Share Extension. Dependencies are local Swift packages under
 `../ios-packages` and the remote packages pinned in the Xcode workspace.
 Distribution instructions live in `fastlane/README.md`.
 
+Release signing is configured in `App-Release.xcconfig`, which includes
+`base.xcconfig` for team `ZU6V838VRQ` and manual signing. Both the app and Share
+Extension use this configuration; `TARGET_NAME` selects `snap-get production`
+or `snap-get extension production`. Install those profiles and the matching
+Apple Distribution identity (including its private key) before archiving:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project InstantShare.xcodeproj -scheme InstantShare \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/InstantShare-Release.xcarchive archive
+```
+
 The Share Extension hosts `ISFromMobile.FlowFeature` from
 `../ios-packages/InstantShareKit`. That package owns attachment extraction,
 discovery, pairing, upload, and the TCA state shared between these steps.
@@ -51,10 +64,11 @@ xcodebuild -project InstantShare.xcodeproj -scheme InstantShare \
   -only-testing:InstantShareTests/InstantShareVideoSharingTests test
 ```
 
-With Xcode 27.2, the currently resolved TCA 1.23.2 dependency can fail in
-`NavigationStack+Observation.swift` under Swift 6 actor isolation checking.
-For local verification, add `SWIFT_VERSION=5 SWIFT_STRICT_CONCURRENCY=minimal`
-to the build command.
+TCA is resolved to 1.23.3, which fixes the `NavigationStack+Observation.swift`
+actor isolation error under Xcode 27.2 while retaining support for iOS 15.
+The shared `Common` package caps TCA at 1.23.3 for iOS 15 support. After a
+dependency update, enable the updated macro plugin in Xcode, or pass
+`-skipMacroValidation` when verifying the trusted packages from the command line.
 
 On a device, share a video from Photos, select a PC, and verify that the card
 shows its file name and size and that Downloads receives the original file.
