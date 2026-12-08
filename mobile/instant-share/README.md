@@ -10,17 +10,48 @@ app and its Share Extension. Dependencies are local Swift packages under
 `../ios-packages` and the remote packages pinned in the Xcode workspace.
 Distribution instructions live in `fastlane/README.md`.
 
-Release signing is configured in `App-Release.xcconfig`, which includes
-`base.xcconfig` for team `ZU6V838VRQ` and manual signing. Both the app and Share
-Extension use this configuration; `TARGET_NAME` selects `snap-get production`
-or `snap-get extension production`. Install those profiles and the matching
-Apple Distribution identity (including its private key) before archiving:
+Signing is configured in `App-Debug.xcconfig` and `App-Release.xcconfig`.
+Both include `base.xcconfig` for team `ZU6V838VRQ` and manual signing, and
+`TARGET_NAME` selects the app or Share Extension profile:
+
+| Configuration | Identity | App profile | Extension profile |
+| --- | --- | --- | --- |
+| Debug | Apple Development | snap-get development | snap-get extension development |
+| Release | Apple Distribution | snap-get production | snap-get extension production |
+
+Certificate identities and profiles apply only to device SDKs. Install the
+profiles and matching identities (including private keys) before building.
+Development profiles must include the device used for debugging.
+
+Archive for App Store distribution:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project InstantShare.xcodeproj -scheme InstantShare \
   -configuration Release -destination 'generic/platform=iOS' \
   -archivePath build/InstantShare-Release.xcarchive archive
+```
+
+Build for development on a registered device:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project InstantShare.xcodeproj -scheme InstantShare \
+  -configuration Debug -destination 'generic/platform=iOS' \
+  -derivedDataPath build/derived-data build
+```
+
+The local Development signing material created with `asc` is kept outside the
+repository in `~/Library/Developer/SnapGet/Signing/development/`, with protected
+private-key and password files. The identity is installed in
+`~/Library/Keychains/snapget-development.keychain-db`, which is in the user
+keychain search list. After it locks, unlock it before a device build:
+
+```bash
+asc signing keychain unlock \
+  --keychain "$HOME/Library/Keychains/snapget-development.keychain-db" \
+  --keychain-password-file "$HOME/Library/Developer/SnapGet/Signing/development/keychain-password" \
+  --timeout 3600
 ```
 
 The Share Extension hosts `ISFromMobile.FlowFeature` from

@@ -1,0 +1,10 @@
+// Purpose: Sign the SnapGet app and extension for development on registered devices.
+// Author: GPT-5 (Codex)
+// Created: 2026-12-09
+
+#include "base.xcconfig"
+
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+SNAPGET_PROFILE_InstantShare = snap-get development
+SNAPGET_PROFILE_ShareExtension = snap-get extension development
+PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(SNAPGET_PROFILE_$(TARGET_NAME))
