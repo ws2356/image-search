@@ -42,6 +42,7 @@ final class ShareViewController: UIViewController {
             do {
                 let content = try await InstantSharePayloadExtractor.extract(
                     from: extensionContext?.inputItems as? [NSExtensionItem] ?? [])
+                defer { InstantSharePayloadExtractor.removeTemporaryFiles(content.compactMap(\.fileURL)) }
                 try Task.checkCancellation()
                 try child.controller?.accept(content)
             } catch {

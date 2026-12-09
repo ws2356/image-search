@@ -125,7 +125,8 @@ struct InstantSharePayloadExtractor {
         guard !envelopes.isEmpty else {
             throw InstantSharePayloadExtractorError.noSupportedItems
         }
-        guard envelopes.count <= Self.maxBatchSize else {
+        let attachmentCount = envelopes.filter { $0.fileURL != nil }.count
+        guard (attachmentCount == 0 ? envelopes.count : attachmentCount) <= Self.maxBatchSize else {
             throw InstantSharePayloadExtractorError.batchSizeExceeded(limit: Self.maxBatchSize)
         }
         try Task.checkCancellation()

@@ -18,6 +18,7 @@ final class SessionController {
     private var client: TransferClient?
     private var operation: Task<Void, Never>?
     private var initialized = false
+    private var initialization: Task<Void, Error>?
     private let browser = InstantShareMDNSBrowser()
     private var observation: AnyCancellable?
     private var devices: [Endpoint] = []
@@ -28,7 +29,7 @@ final class SessionController {
         observation = browser.$discovered.sink { [weak self] computers in
             guard let self else { return }
             self.devices = computers.map {
-                Endpoint(id: $0.id, name: $0.name, hosts: $0.hosts,
+                Endpoint(id: $0.id, deviceId: $0.deviceID, name: $0.name, hosts: $0.hosts,
                     httpPort: $0.port, tlsPort: $0.tlsPort, version: $0.protocolVersion ?? "")
             }
             self.publish()
@@ -37,8 +38,17 @@ final class SessionController {
 
     func initialize() async throws {
         guard !initialized else { return }
-        try await trusts.initialize()
-        initialized = true
+        if let initialization { return try await initialization.value }
+        let initialization = Task { try await trusts.initialize() }
+        self.initialization = initialization
+        do {
+            try await initialization.value
+            initialized = true
+            self.initialization = nil
+        } catch {
+            self.initialization = nil
+            throw error
+        }
     }
 
     func snapshot() -> Snapshot {
@@ -95,6 +105,7 @@ final class SessionController {
                 try Task.checkCancellation()
                 let certificate = try await trusts.save(pem: pem, endpoint: endpoint)
                 try await client.connect(certificate: certificate)
+                try Task.checkCancellation()
                 try await upload()
             }
         case "receive":
@@ -116,7 +127,9 @@ final class SessionController {
                 let certificate = try await trusts.save(pem: pem, endpoint: endpoint)
                 flow?.name = certificate.commonName ?? endpoint.name
                 try await client.connect(certificate: certificate)
-                flow?.items = try await client.manifest()
+                let items = try await client.manifest()
+                try Task.checkCancellation()
+                flow?.items = items
                 flow?.phase = "receiving"
                 publish()
                 let indices = flow?.items.map(\.index) ?? []
@@ -213,7 +226,10 @@ final class SessionController {
         let id = flow?.id
         operation = Task { [weak self] in
             guard let self else { return }
-            do { try await body() }
+            do {
+                try Task.checkCancellation()
+                try await body()
+            }
             catch {
                 guard flow?.id == id, flow?.phase != "canceled", !Task.isCancelled else { return }
                 let failure = error as? NativeFailure
@@ -239,6 +255,7 @@ final class SessionController {
     }
 
     private func upload() async throws {
+        try Task.checkCancellation()
         guard let payload, let client else { throw NativeFailure(message: "待发送内容已失效。") }
         flow?.phase = "sending"
         flow?.message = ""

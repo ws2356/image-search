@@ -109,24 +109,34 @@ struct ReceivedItem: Codable {
 
     static func manifest(_ data: Data) throws -> [ReceivedItem] {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let count = json["file_count"] as? Int, count > 0,
-              let entries = json["files"] as? [[String: Any]], entries.count == count else {
+              let count = integer(json["file_count"]), count > 0,
+              let entries = json["files"] as? [[String: Any]], Int64(entries.count) == count else {
             throw NativeFailure(message: "电脑返回的清单无效。")
         }
         var indices = Set<Int>()
         return try entries.map { entry in
-            guard let index = entry["index"] as? Int, index >= 0, indices.insert(index).inserted,
+            guard let rawIndex = integer(entry["index"]), let index = Int(exactly: rawIndex),
+                  index >= 0, indices.insert(index).inserted,
                   let type = entry["type"] as? String, ["file", "text", "html", "link"].contains(type),
+                  entry["filename"] == nil || entry["filename"] is String,
+                  entry["content_type"] == nil || entry["content_type"] is String,
                   type == "file" ? entry["content"] == nil : entry["content"] is String else {
                 throw NativeFailure(message: "电脑返回的内容或索引无效。")
             }
-            let size = (entry["size_bytes"] as? NSNumber)?.int64Value ?? 0
-            guard size >= 0 else { throw NativeFailure(message: "电脑返回的文件大小无效。") }
+            guard let size = entry["size_bytes"] == nil ? 0 : integer(entry["size_bytes"]), size >= 0 else {
+                throw NativeFailure(message: "电脑返回的文件大小无效。")
+            }
             return ReceivedItem(index: index, type: type,
                 filename: entry["filename"] as? String ?? "",
                 content_type: entry["content_type"] as? String ?? "",
                 size_bytes: size, content: entry["content"] as? String, total: size)
         }
+    }
+
+    private static func integer(_ value: Any?) -> Int64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number == NSNumber(value: number.int64Value) else { return nil }
+        return number.int64Value
     }
 }
 

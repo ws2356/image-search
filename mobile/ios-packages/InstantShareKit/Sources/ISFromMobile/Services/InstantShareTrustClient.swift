@@ -96,7 +96,7 @@ final class InstantShareTrustClient: @unchecked Sendable {
             "trust_mode": trustMode,
         ]
 
-        let urlString = "http://\(host):\(port)\(InstantShareProtocol.apiPrefix)/trust/handshake"
+        let urlString = "http://\(Self.authority(host)):\(port)\(InstantShareProtocol.apiPrefix)/trust/handshake"
         guard let url = URL(string: urlString) else {
             throw InstantShareTrustClientError.handshakeFailed("Invalid URL: \(urlString)")
         }
@@ -196,7 +196,7 @@ final class InstantShareTrustClient: @unchecked Sendable {
             "encryption_alg": "aes-256-gcm",
         ]
 
-        let urlString = "http://\(host):\(port)\(InstantShareProtocol.apiPrefix)/trust/apply"
+        let urlString = "http://\(Self.authority(host)):\(port)\(InstantShareProtocol.apiPrefix)/trust/apply"
         guard let url = URL(string: urlString) else {
             throw InstantShareTrustClientError.applyFailed("Invalid URL: \(urlString)")
         }
@@ -278,7 +278,7 @@ final class InstantShareTrustClient: @unchecked Sendable {
             "encryption_alg": "aes-256-gcm",
         ]
 
-        let urlString = "http://\(host):\(port)\(InstantShareProtocol.apiPrefix)/trust/confirm"
+        let urlString = "http://\(Self.authority(host)):\(port)\(InstantShareProtocol.apiPrefix)/trust/confirm"
         guard let url = URL(string: urlString) else {
             throw InstantShareTrustClientError.confirmFailed("Invalid URL: \(urlString)")
         }
@@ -377,6 +377,10 @@ final class InstantShareTrustClient: @unchecked Sendable {
         #else
         ProcessInfo.processInfo.hostName
         #endif
+    }
+
+    private static func authority(_ host: String) -> String {
+        host.contains(":") ? "[\(host)]" : host
     }
 
     private func tryParseErrorBody(_ data: Data) -> (errorCode: String, message: String) {

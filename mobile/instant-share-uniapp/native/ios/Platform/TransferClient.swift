@@ -8,7 +8,13 @@ import Security
 
 final class PinnedTransport: NSObject, URLSessionTaskDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
     private let certificate: SecCertificate?
-    var progress: (@Sendable (Int64, Int64) -> Void)?
+    private let progressLock = NSLock()
+    private var progressCallback: (@Sendable (Int64, Int64) -> Void)?
+    private var lastProgress: TimeInterval = 0
+    var progress: (@Sendable (Int64, Int64) -> Void)? {
+        get { progressLock.lock(); defer { progressLock.unlock() }; return progressCallback }
+        set { progressLock.lock(); defer { progressLock.unlock() }; progressCallback = newValue; lastProgress = 0 }
+    }
     lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
@@ -35,7 +41,7 @@ final class PinnedTransport: NSObject, URLSessionTaskDelegate, URLSessionDownloa
             return
         }
         guard let expected = certificate, let trust = challenge.protectionSpace.serverTrust,
-              let actual = SecTrustGetCertificateAtIndex(trust, 0),
+              let actual = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
               let expectedKey = SecCertificateCopyKey(expected), let actualKey = SecCertificateCopyKey(actual),
               let expectedBytes = SecKeyCopyExternalRepresentation(expectedKey, nil) as Data?,
               let actualBytes = SecKeyCopyExternalRepresentation(actualKey, nil) as Data?,
@@ -55,15 +61,24 @@ final class PinnedTransport: NSObject, URLSessionTaskDelegate, URLSessionDownloa
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        progress?(totalBytesSent, max(0, totalBytesExpectedToSend))
+        report(totalBytesSent, max(0, totalBytesExpectedToSend))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        progress?(totalBytesWritten, max(0, totalBytesExpectedToWrite))
+        report(totalBytesWritten, max(0, totalBytesExpectedToWrite))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+    private func report(_ completed: Int64, _ total: Int64) {
+        progressLock.lock()
+        let now = Date.timeIntervalSinceReferenceDate
+        let callback = completed == total || now - lastProgress >= 0.1 ? progressCallback : nil
+        if callback != nil { lastProgress = now }
+        progressLock.unlock()
+        callback?(completed, total)
+    }
 }
 
 @MainActor
@@ -81,6 +96,11 @@ final class TransferClient {
         self.identity = identity
         self.endpoint = endpoint
         self.sessionID = sessionID
+    }
+
+    deinit {
+        http.cancel()
+        tls?.cancel()
     }
 
     func cancel() {
@@ -237,7 +257,7 @@ final class TransferClient {
     private func url(host: String, tls: Bool, path: String, api: Bool = true) throws -> URL {
         var components = URLComponents()
         components.scheme = tls ? "https" : "http"
-        components.host = host
+        components.host = host.contains(":") ? "[\(host)]" : host
         components.port = tls ? endpoint.tlsPort : endpoint.httpPort
         components.path = (api ? "/api/instant-share/v1" : "") + (path.isEmpty && !api ? "/" : path)
         guard let url = components.url else { throw NativeFailure(message: "电脑地址无效。") }

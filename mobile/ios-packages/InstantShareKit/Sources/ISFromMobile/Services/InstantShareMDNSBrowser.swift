@@ -10,6 +10,7 @@ public struct InstantShareDiscoveredPC: Identifiable, Equatable, @unchecked Send
     public let port: Int
     public let tlsPort: Int
     public let protocolVersion: String?
+    public let deviceID: String
 
     /// Primary (first) IP address for display and default connection attempts.
     public var primaryHost: String { hosts.first ?? "unknown" }
@@ -26,7 +27,8 @@ public struct InstantShareDiscoveredPC: Identifiable, Equatable, @unchecked Send
         hosts: [String],
         port: Int,
         tlsPort: Int,
-        protocolVersion: String? = nil
+        protocolVersion: String? = nil,
+        deviceID: String = ""
     ) {
         self.id = id
         self.name = name
@@ -34,6 +36,7 @@ public struct InstantShareDiscoveredPC: Identifiable, Equatable, @unchecked Send
         self.port = port
         self.tlsPort = tlsPort
         self.protocolVersion = protocolVersion
+        self.deviceID = deviceID
     }
 
     public static func == (lhs: InstantShareDiscoveredPC, rhs: InstantShareDiscoveredPC) -> Bool {
@@ -210,7 +213,8 @@ public final class InstantShareMDNSBrowser: ObservableObject {
             hosts: hosts,
             port: port,
             tlsPort: tlsPort,
-            protocolVersion: protocolVersion
+            protocolVersion: protocolVersion,
+            deviceID: txtRecord?["device_id"] ?? ""
         )
 
         discoveredMap[key] = pc

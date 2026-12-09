@@ -31,7 +31,7 @@ final class ShareStore {
         let folder = root.appendingPathComponent(handle, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safeName = URL(fileURLWithPath: filename).lastPathComponent
-        let url = folder.appendingPathComponent(safeName.isEmpty || safeName == "." || safeName == "/" ? "file" : safeName)
+        let url = folder.appendingPathComponent(safeName.isEmpty || [".", "..", "/"].contains(safeName) ? "file" : safeName)
         files[handle] = url
         return (handle, url)
     }
@@ -69,6 +69,9 @@ final class ShareStore {
                     do {
                         let scoped = source.startAccessingSecurityScopedResource()
                         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+                        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                            throw NativeFailure(message: "请选择普通文件，暂不支持文件夹。")
+                        }
                         try FileManager.default.copyItem(at: source, to: destination)
                         let size = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                         let mime = envelope.contentType ?? UTType(filenameExtension: destination.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
