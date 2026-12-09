@@ -9,6 +9,7 @@ from contextlib import ExitStack
 import asyncio
 import base64
 import json
+import hashlib
 from pathlib import Path
 import sys
 import time
@@ -164,6 +165,14 @@ def run(directory: Path) -> None:
                 **counts,
                 "featureMode": feature_mode["value"],
                 "uploads": sorted(path.name for path in (directory / "uploads").glob("*")),
+                "uploadsSha256": {
+                    path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in (directory / "uploads").glob("*") if path.is_file()
+                },
+                "clipboardTexts": [
+                    json.loads(line)
+                    for line in (directory / "clipboard.ndjson").read_text(encoding="utf-8").splitlines()
+                ] if (directory / "clipboard.ndjson").exists() else [],
             }
             body = json.dumps(state).encode("utf-8")
             self.send_response(200)

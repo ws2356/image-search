@@ -1,0 +1,10 @@
+// Purpose: Reuse the registered SnapGet development profiles without storing signing secrets.
+// Author: GPT-5 (Codex)
+// Created: 2026-12-09
+
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = ZU6V838VRQ
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+SNAPGET_PROFILE_SnapGet = snap-get development
+SNAPGET_PROFILE_ShareExtension = snap-get extension development
+PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(SNAPGET_PROFILE_$(TARGET_NAME))

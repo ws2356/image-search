@@ -14,3 +14,7 @@ native/android/signing.local/
 *.jks
 *.mobileprovision
 *.p12
+native/ios/build/
+native/ios/WebUI/
+native/ios/**/*.xcuserstate
+native/ios/**/xcuserdata/

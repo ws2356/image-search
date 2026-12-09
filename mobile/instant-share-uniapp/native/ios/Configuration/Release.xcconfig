@@ -1,0 +1,10 @@
+// Purpose: Reuse the registered SnapGet distribution profiles for app and extension archives.
+// Author: GPT-5 (Codex)
+// Created: 2026-12-09
+
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = ZU6V838VRQ
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+SNAPGET_PROFILE_SnapGet = snap-get production
+SNAPGET_PROFILE_ShareExtension = snap-get extension production
+PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(SNAPGET_PROFILE_$(TARGET_NAME))

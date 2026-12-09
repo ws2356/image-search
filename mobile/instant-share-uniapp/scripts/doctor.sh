@@ -20,9 +20,9 @@ if [[ -f "$local_config" ]]; then
   done < "$local_config"
 fi
 case "$mode" in
-  resources|android-offline|android-cloud) ;;
+  resources|android-offline|android-cloud|ios) ;;
   *)
-    printf 'Usage: doctor.sh [resources|android-offline|android-cloud]\n' >&2
+    printf 'Usage: doctor.sh [resources|android-offline|android-cloud|ios]\n' >&2
     exit 2
     ;;
 esac
@@ -46,7 +46,27 @@ check_config() {
 printf 'INFO Checking %s prerequisites; this does not build or validate an installable package.\n' "$mode"
 check_command node
 check_command pnpm
-if [[ "$mode" != resources ]]; then
+if [[ "$mode" == ios ]]; then
+  check_command xcodebuild
+  check_command xcrun
+  check_command python3
+  xcode_developer="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+  if [[ -d "$xcode_developer/Platforms/iPhoneOS.platform" ]]; then
+    printf 'OK   Full Xcode with iOS SDK\n'
+  else
+    printf 'MISS Install full Xcode and set DEVELOPER_DIR.\n'
+    failed=1
+  fi
+  if [[ -d "$project_dir/../ios-packages/Common" ]]; then
+    printf 'OK   Shared iOS identity package\n'
+  else
+    printf 'MISS Restore mobile/ios-packages/Common from this repository.\n'
+    failed=1
+  fi
+  printf 'INFO Simulator execution needs an installed iOS runtime; simulator compilation does not.\n'
+  printf 'INFO Device builds use installed Apple Development identity and snap-get development / snap-get extension development profiles.\n'
+  printf 'INFO Archives use Apple Distribution identity and snap-get production / snap-get extension production profiles.\n'
+elif [[ "$mode" != resources ]]; then
   if [[ -n "${HBUILDERX_CLI:-}" && -x "$HBUILDERX_CLI" ]]; then
     printf 'OK   HBUILDERX_CLI\n'
   else
@@ -111,5 +131,7 @@ elif [[ "$mode" == android-cloud ]]; then
   printf 'INFO Cloud packaging uses HBuilderX/DCloud account, package and signing configuration; local offline SDK/AppKey are not checked.\n'
   printf 'INFO Native plugin support on this packaging route remains unverified.\n'
 fi
-printf 'SKIP iOS toolchain, builds and tests are deferred for this Android delivery.\n'
+if [[ "$mode" != ios ]]; then
+  printf 'INFO Check iOS separately with pnpm run doctor ios.\n'
+fi
 exit "$failed"

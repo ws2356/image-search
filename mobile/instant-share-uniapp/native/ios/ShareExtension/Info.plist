@@ -65,6 +65,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>发现并连接局域网中的 SnapGet 电脑，直接传输分享内容。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>将收到的图片保存到照片图库。</string>
 	<key>SharedKeychainAccessGroup</key>
 	<string>$(AppIdentifierPrefix)net.boldman.common</string>
 </dict>
