@@ -6,7 +6,7 @@ Created: 2026-12-04
 
 # InstantShare / SnapGet 跨平台移动端需求
 
-状态：已于 2026-12-05 获授权实施 Android 功能与验收 → Vant；按本轮最新要求，iOS 接入、构建与测试暂缓。下文保留跨平台目标，实际验证进度见 [实施记录](./IMPLEMENTATION_STATUS.md)。
+状态：2026-12-09 继续实施 iOS 原生接入、系统分享扩展和独立构建，目标为人工验收后替代旧 `mobile/instant-share` 工程。iOS 使用共享离线 Vue/Vant 页面与 WKWebView 宿主，Android 继续使用 uni-app/nvue。Android 进度见 [实施记录](./IMPLEMENTATION_STATUS.md)，iOS 见 [验收记录](./IOS_ACCEPTANCE.md)。
 
 ## 产品与范围
 
@@ -61,7 +61,7 @@ Created: 2026-12-04
 ## 已确认的边界
 
 - Android 每次最多接收 10 个附件，包括图片、文档和视频等普通文件；附件优先于随附文本，超出数量及未发送文本明确提示。全图片批次沿用图片端点，混合附件批次使用文件端点。
-- iOS 本轮暂缓，现有 iOS 分享提取和发送规则不变。
+- iOS 复用共享身份、密码协议、mDNS 和系统附件提取；与 Android 的批次、文件兼容性查询和统一接收列表保持一致。签名与 App/Extension 标识沿用旧 iOS 工程。
 - PC → 手机支持普通文件；接收 UI 始终为卡片列表，包括单项结果；保存到相册或文件目录通过系统分享面板逐项完成，不提供“全部分享”。
 - PIN 实际为 4 位：`trust_server.py` 中存在“6 位”的过时注释，以 `_generate_pin_code()` 的实现为准。
 - 不将浏览器端 WebRTC 作为原生 App 的默认传输方案；现有原生路径是 HTTP 信任协商及 HTTPS 传输。

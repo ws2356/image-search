@@ -141,3 +141,6 @@ SHA256 F2:B1:37:B5:02:45:3C:03:B3:42:10:D6:B4:0E:7F:3C:EE:66:DF:BE:69:03:4E:E1:E
 4. **商店分发**：AAB 构建、签名和本地安装验证之外，商店审核、实际分发签名与 DCloud AppKey / App Links 的对应关系仍需发布账号操作；本轮未提交商店。
 
 这些项目的前置条件、步骤和期望结果统一维护在 [发布前验收](./ANDROID_ACCEPTANCE.md)，不再将已解决的 SDK、宿主或 Vant 工作列为待办。
+# 2026-12-09 iOS 后续实施
+
+本文件保留 Android 阶段历史记录。iOS 暂缓的历史决策已由本轮要求更新：iOS 宿主与系统分享扩展位于 `native/ios`，复用现有离线 Vue/Vant 页面；构建签名和验证以 [iOS 说明](../native/ios/README.md) 与 [iOS 验收记录](./IOS_ACCEPTANCE.md) 为准。

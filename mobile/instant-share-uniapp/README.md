@@ -1,11 +1,11 @@
 <!--
-Purpose: Make the offline Android App's development, packaging and acceptance reproducible.
+Purpose: Make the shared SnapGet Android and iOS apps' development, packaging and acceptance reproducible.
 Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 # SnapGet uni-app
 
-uni-app（Vue 3 / TypeScript）外壳 + 离线 Vue / Vant 页面 + Android 原生能力。已按 Android 功能与 PC 兼容验收 → Vant 与视觉统一的顺序实施，iOS 按本轮要求暂缓。构建产物、测试证据与发布前剩余检查见 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
+共享离线 Vue / Vant 页面 + Android uni-app 外壳 + iOS WKWebView 原生宿主。Android 和 iOS 使用同一套页面、消息契约及会话快照。Android 构建与验收见 [实施记录](./docs/IMPLEMENTATION_STATUS.md)；本轮补齐的 iOS 工程、签名打包和测试见 [iOS 说明](./native/ios/README.md) 与 [iOS 验收](./docs/IOS_ACCEPTANCE.md)。
 
 ## 开发
 
@@ -31,17 +31,18 @@ uni-app 编译依赖统一固定为 `3.0.0-alpha-5030820261124002`，Vue 3.4.21�
 
 ## 架构
 
-- `apps/mobile`：nvue 容器使用 `@onPostMessage` 接收实时消息，以 `evalJS` 返回结构化响应。
+- `apps/mobile`：Android nvue 容器使用 `@onPostMessage` 接收实时消息，以 `evalJS` 返回结构化响应。
 - `apps/ui`：标准 DOM 中的 Vue / Vant 页面与页面局部状态。
 - `packages/core`：不依赖 UI 或平台的协议契约、会话控制与数据转换。
 - `packages/theme`：唯一设计 token、Vant 变量映射、离线 DM Sans / JetBrains Mono 字体与系统中文回退。
 - `native/android/security`、`protocol`：密码协议、证书、配对客户端与固定公钥的流式 HTTPS。
 - `native/android/platform`：Keystore 身份、信任仓库、NSD、Content URI 暂存与原生会话控制器。
 - `native/android/app`：DCloud 宿主、原生插件适配、系统分享和链接入口。
+- `native/ios`：App / Share Extension 共同使用 WKWebView 加载内置页面，Swift 会话层接入共享身份、配对、mDNS、流式传输及 iOS 系统能力；不依赖 iOS DCloud SDK / AppKey。
 - `scripts`：环境检查、UI 构建、资源嵌入及原生运行入口。
 - `tests`：纯逻辑与协议兼容测试。
 
-页面仅加载内置资源。原生私钥不交给网页；文件以受控句柄引用，图片预览使用 FileProvider URI。原生会话独立于 WebView 生命周期；页面重建后读取带版本的快照，进度和发现结果通过事件更新。单项与多项接收共用卡片列表，已完成项可在其余项目失败或取消后继续操作。
+页面仅加载内置资源。原生私钥不交给网页；文件以受控句柄引用，Android 图片预览使用 FileProvider URI，iOS 使用限长缩略图 data URL。原生会话独立于 WebView 生命周期；页面重建后读取带版本的快照，进度和发现结果通过事件更新。单项与多项接收共用卡片列表，已完成项可在其余项目失败或取消后继续操作。
 
 首页接收卡片仅提供“扫描二维码”，不再提供手动粘贴分享链接的输入框和领取按钮；系统链接唤起继续处理。右上角齿轮进入设置页，展示已信任的电脑并支持删除本地信任。设置页返回按钮和 Android 返回键均回到首页，保留待发送内容与设备选择。
 
@@ -53,7 +54,7 @@ uni-app 编译依赖统一固定为 `3.0.0-alpha-5030820261124002`，Vue 3.4.21�
 
 ## 原生环境
 
-`pnpm run doctor` 默认检查当前选定的 Android 本地离线打包路线。`pnpm run doctor resources` 只检查 Node/pnpm，不要求 DCloud 配置或原生工具链；`pnpm run doctor android-cloud` 检查云打包相关配置，不要求本地离线 SDK / AppKey。所有模式都暂时跳过 iOS；诊断通过只表示所列前置条件存在，不代表原生插件或打包已验证。
+`pnpm run doctor` 默认检查 Android 本地离线打包路线。`pnpm run doctor resources` 只检查 Node/pnpm，不要求 DCloud 配置或原生工具链；`pnpm run doctor android-cloud` 检查云打包相关配置，不要求本地离线 SDK / AppKey；`pnpm run doctor ios` 单独检查 iOS 工具链。诊断通过只表示所列前置条件存在，不代表安装包已验证。
 
 Android 本地离线打包需要 Java、Android SDK / ADB / Emulator、匹配版本的 DCloud 离线 SDK，以及实际申请的 DCloud AppID / 离线 AppKey。AppID `__UNI__9EE898B` 和 Android 包名 `net.boldman.snapget` 已写入 `apps/mobile/src/manifest.json`，作为项目标识的唯一来源；不需要重复设置 `DCLOUD_APP_ID`，若已有此环境变量则必须一致。原生 Gradle 工程和资源准备脚本从该 manifest 读取标识。本机私密配置放在被 Git 忽略且权限为 `600` 的 `.env.local`，环境变量可覆盖相同配置。不把签名材料或机器路径提交到仓库。
 
@@ -93,7 +94,22 @@ AppID 是 DCloud 应用标识，与 Android 包名不同；离线 AppKey 配置�
 
 云打包是另一条由 HBuilderX 提交到 DCloud 服务生成安装包的路线，不能把本地离线 SDK / AppKey 当作其前置条件。本项目仍优先验证本地离线打包，云打包及原生插件兼容性尚未验证。以上区分于 2026-12-05 核对官方文档：[AppID 使用说明](https://uniapp.dcloud.io/dev/app/introduction.html)、[离线 AppKey 配置](https://nativesupport.dcloud.net.cn/AppDocs/usesdk/appkey.html)、[云端与离线发行入口](https://uniapp.dcloud.net.cn/quickstart)。
 
-iOS 工具链配置、原生接入、构建和测试统一安排在 Vant 之后，届时配置完整 Xcode、对应 DCloud SDK 和签名；系统 Share Extension 是独立原生 target。具体可执行构建路径与已验证范围随实施进展记录在 [实施记录](./docs/IMPLEMENTATION_STATUS.md)。
+## iOS 调试和打包
+
+需要完整 Xcode。iOS 复用本机原 SnapGet 的开发/发行证书与描述文件，App 和 Share Extension 是独立 target。bundle ID、App Group 和 Keychain 组保持一致，允许覆盖安装并保留既有身份和信任。
+
+```bash
+pnpm run doctor ios
+pnpm build:ios
+pnpm debug:ios
+pnpm package:ios archive
+pnpm package:ios export
+pnpm test:ios
+```
+
+`debug:ios` 构建开发签名真机 App；在 Xcode 打开 `native/ios/SnapGet.xcodeproj`、选择已注册设备即可运行。`archive` / `export` 生成发行归档和 App Store Connect IPA，不上传商店。测试需要安装 iOS Simulator runtime，并使用仓库 `.venv/bin/python` 的桌面协议依赖。详细配置、产物路径与人工测试步骤见 [iOS 说明](./native/ios/README.md)。
+
+新 iOS 工程不依赖 `mobile/instant-share`。你完成 [人工验收](./docs/IOS_ACCEPTANCE.md) 后可以废弃旧工程，仍需保留共用的 `mobile/ios-packages`。
 
 ## Android 签名与 AppKey
 
@@ -140,3 +156,5 @@ pnpm android:links --check
 - [实际进度与证据](./docs/IMPLEMENTATION_STATUS.md)
 - [Android 发布前验收](./docs/ANDROID_ACCEPTANCE.md)
 - [uni-app 工作原理](./docs/UNIAPP_WORKING_PRINCIPLES.md)
+- [iOS 架构与打包](./native/ios/README.md)
+- [iOS 人工验收](./docs/IOS_ACCEPTANCE.md)
