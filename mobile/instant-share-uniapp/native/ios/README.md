@@ -23,12 +23,15 @@ pnpm ios:prepare
 | --- | --- |
 | `Platform/` | 会话状态、信任元数据、受控文件暂存、Feature query、固定对端公钥的签名流式传输 |
 | `Host/` | 离线资源与消息桥、照片/文件选择、显式剪贴板读取、相机扫码、逐项复制/分享 |
-| `App/` | App 生命周期、冷启动和运行中 Universal Link 入口 |
+| `App/` | SwiftUI 场景生命周期、持有 UIKit 网页宿主、冷启动和运行中 Universal Link 入口 |
 | `ShareExtension/` | 在系统分享面板内提取原始附件、展示共用页面并完成发送 |
 | `Configuration/` | 已注册开发团队、App 和 Extension 各自的手动签名配置 |
 | `Tests/` | 清单/链接校验、文件生命周期、真实 PC 协议及 WKWebView 页面集成测试 |
+| `UITests/` | 实际启动 App，验证首页加载、前后台切换和冷启动 |
 
 复用 `mobile/ios-packages/Common` 的共享 Keychain 身份、P-256 设备证书和会话签名；配对密码协议、mDNS 和系统附件提取直接编译 `mobile/ios-packages/InstantShareKit/Sources/ISFromMobile/Services` 中的源文件。它们只有一份实现。新工程不引用旧 `mobile/instant-share` 工程、构建脚本或资源路径；废弃旧工程时仍须保留 `mobile/ios-packages`。
+
+主 App 保留原版 SnapGet 的 SwiftUI `App` / `WindowGroup` 生命周期，通过 `UIViewControllerRepresentable` 承载现有 UIKit/WKWebView 页面。覆盖安装会保留系统记录的 `SwiftUI.AppSceneDelegate`；改用纯 UIKit 应用入口会让旧场景缺少 AppGraph，表现为启动黑屏、切后台崩溃。不要用删除用户恢复状态或要求卸载来规避升级问题。每个场景持有稳定的网页控制器，统一处理链接、恢复发现和后台停止发现。
 
 会话控制器独立于网页生命周期，单个宿主一次只有一个活动会话。页面重建后读取有版本的快照。取消会关闭当前 URLSession，并阻止旧任务写回新的会话。App 和 Extension 是 iOS 管理的独立进程，各自拥有会话；Extension 在自身界面中直接传输，不依赖跳转主 App。
 
@@ -92,9 +95,10 @@ pnpm typecheck
 pnpm test
 pnpm test:ios
 pnpm test:ios <模拟器 UUID>
+pnpm test:ios --upgrade <专用模拟器 UUID>
 ```
 
-`test:ios` 先构建离线页面，再启动隔离的实际桌面 HTTP/TLS 服务，运行 XCTest，结束后关闭自己的 PC 服务。默认选择现有 iPhone 模拟器；只有运行时、没有设备时会创建 `SnapGet iOS Tests`。需要在 Xcode 安装 iOS Simulator runtime，也可以使用：
+`test:ios` 先构建离线页面，再启动隔离的实际桌面 HTTP/TLS 服务，运行 XCTest 和真正启动 App 的 XCUITest，结束后关闭自己的 PC 服务。UI 测试检查首页按钮、连续两次前后台切换、终止后的冷启动，避免仅在单测内创建网页控制器而漏掉应用入口错误。默认选择现有 iPhone 模拟器；只有运行时、没有设备时会创建 `SnapGet iOS Tests`。需要在 Xcode 安装 iOS Simulator runtime，也可以使用：
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
@@ -102,5 +106,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 ```
 
 证据保存在 `build/tests/run-*/`，包括 XCTest result bundle、构建/测试日志和隔离 PC 文件。测试只删除固定测试 UUID 的信任；请在测试模拟器运行，不要用真实设备执行自动化协议测试。
+
+`--upgrade` 会先在所选模拟器安装最小 SwiftUI 旧版测试包，运行并切到后台，确认已保存 `SwiftUI.AppSceneDelegate` 后再覆盖安装当前版本，全程保留 App 容器。该模式用于专用模拟器，旧场景的测试证据保存为同目录的 `legacy-scene.data`；测试包只模拟原版应用生命周期，不依赖旧工程。
 
 模拟器协议测试不替代真机系统分享、局域网发现、摄像头、权限和 Universal Links 验收。人工测试清单见 `docs/IOS_ACCEPTANCE.md`；具体完成状态以该文件记录为准。

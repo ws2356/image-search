@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -18,6 +18,8 @@ const logPath = resolve(directory, "test.log");
 const log = createWriteStream(logPath);
 let fixture;
 let runner;
+const options = process.argv.slice(2);
+const upgrade = options.includes("--upgrade");
 
 async function command(file, args, options = {}) {
   const child = spawn(file, args, { cwd: project, env: environment, stdio: "inherit", ...options });
@@ -27,14 +29,51 @@ async function command(file, args, options = {}) {
   });
 }
 
+async function prepareUpgradeScene(simulator, booted) {
+  const legacy = resolve(directory, "Legacy.app");
+  await mkdir(legacy);
+  await copyFile(resolve(project, "scripts/fixtures/LegacySnapGet-Info.plist"), resolve(legacy, "Info.plist"));
+  const sdk = spawnSync("xcrun", ["--sdk", "iphonesimulator", "--show-sdk-path"], { env: environment, encoding: "utf8" });
+  if (sdk.status !== 0) throw new Error(sdk.stderr || "Could not locate the simulator SDK");
+  await command("xcrun", ["--sdk", "iphonesimulator", "swiftc", "-parse-as-library",
+    "-target", `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-ios15.0-simulator`,
+    "-sdk", sdk.stdout.trim(), resolve(project, "scripts/fixtures/LegacySnapGet.swift"),
+    "-module-cache-path", resolve(directory, "module-cache"), "-o", resolve(legacy, "SnapGet")]);
+  await command("codesign", ["--force", "--sign", "-", legacy]);
+  if (!booted) await command("xcrun", ["simctl", "boot", simulator]);
+  await command("xcrun", ["simctl", "bootstatus", simulator, "-b"]);
+  // Keep the container intact: removing the old app would hide this upgrade regression.
+  await command("xcrun", ["simctl", "install", simulator, legacy]);
+  await command("xcrun", ["simctl", "launch", simulator, "net.boldman.instant-share"]);
+  await command("xcrun", ["simctl", "launch", simulator, "com.apple.Preferences"]);
+  const container = spawnSync("xcrun", ["simctl", "get_app_container", simulator, "net.boldman.instant-share", "data"],
+    { env: environment, encoding: "utf8" });
+  if (container.status !== 0) throw new Error(container.stderr || "Could not locate the legacy app container");
+  const state = resolve(container.stdout.trim(),
+    "Library/Saved Application State/net.boldman.instant-share.savedState/KnownSceneSessions/data.data");
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const data = await readFile(state).catch(() => null);
+    if (data?.includes(Buffer.from("SwiftUI.AppSceneDelegate"))) {
+      await writeFile(resolve(directory, "legacy-scene.data"), data);
+      await command("xcrun", ["simctl", "terminate", simulator, "net.boldman.instant-share"]);
+      console.log("Legacy SwiftUI scene persisted. Xcode will install the replacement without deleting its container.");
+      return;
+    }
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 250));
+  }
+  throw new Error("The fixture did not persist a SwiftUI scene. Use a separate simulator without an incompatible UIKit scene.");
+}
+
 try {
   await command("bash", ["scripts/ios.sh", "prepare"]);
   const devices = spawnSync("xcrun", ["simctl", "list", "devices", "available", "--json"], { env: environment, encoding: "utf8" });
   if (devices.status !== 0) throw new Error(devices.stderr || "Could not list iOS simulators");
-  const available = Object.entries(JSON.parse(devices.stdout).devices)
+  const allAvailable = Object.entries(JSON.parse(devices.stdout).devices)
     .filter(([runtime]) => runtime.includes("iOS"))
-    .flatMap(([, list]) => list).filter(device => device.isAvailable && device.name.startsWith("iPhone"));
-  let simulator = process.argv[2] ?? process.env.SNAPGET_IOS_SIMULATOR ??
+    .flatMap(([, list]) => list).filter(device => device.isAvailable);
+  const available = allAvailable.filter(device => device.name.startsWith("iPhone"));
+  let simulator = options.find(option => option !== "--upgrade") ?? process.env.SNAPGET_IOS_SIMULATOR ??
     available.find(device => device.state === "Booted")?.udid ?? available[0]?.udid;
   if (!simulator) {
     const catalog = spawnSync("xcrun", ["simctl", "list", "--json", "runtimes", "devicetypes"], { env: environment, encoding: "utf8" });
@@ -49,6 +88,7 @@ try {
     }
   }
   if (!simulator) throw new Error("Install an iPhone simulator runtime in Xcode first.");
+  if (upgrade) await prepareUpgradeScene(simulator, allAvailable.find(device => device.udid === simulator)?.state === "Booted");
 
   fixture = spawn(process.env.SNAPGET_PC_PYTHON ?? resolve(repository, ".venv/bin/python"),
     ["scripts/pc-transfer-fixture.py", directory], { cwd: project, env: environment, stdio: ["pipe", "pipe", "pipe"] });
@@ -73,7 +113,7 @@ try {
   ];
   if (process.env.SNAPGET_IOS_SOURCE_PACKAGES) args.push("-clonedSourcePackagesDirPath", process.env.SNAPGET_IOS_SOURCE_PACKAGES);
   args.push("test");
-  await writeFile(resolve(directory, "invocation.json"), JSON.stringify({ simulator, args }, null, 2));
+  await writeFile(resolve(directory, "invocation.json"), JSON.stringify({ simulator, upgrade, args }, null, 2));
   console.log(`Running iOS tests on ${simulator}. Evidence: ${directory}`);
   runner = spawn("xcodebuild", args, { cwd: project, env: environment, stdio: ["ignore", "pipe", "pipe"] });
   runner.stdout.pipe(log, { end: false });

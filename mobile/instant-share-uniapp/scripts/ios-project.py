@@ -75,10 +75,6 @@ plist("App/Info.plist", {
     "UILaunchScreen": {},
     "UIApplicationSceneManifest": {
         "UIApplicationSupportsMultipleScenes": False,
-        "UISceneConfigurations": {"UIWindowSceneSessionRoleApplication": [{
-            "UISceneConfigurationName": "SnapGet",
-            "UISceneDelegateClassName": "$(PRODUCT_MODULE_NAME).SceneDelegate",
-        }]},
     },
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
@@ -121,6 +117,7 @@ shared_sources += [
 app_sources = [str(path.relative_to(native)) for path in sorted((native / "App").glob("*.swift"))]
 all_sources = shared_sources + app_sources + ["ShareExtension/ShareViewController.swift"]
 all_sources += [str(path.relative_to(native)) for path in sorted((native / "Tests").glob("*.swift"))]
+all_sources += [str(path.relative_to(native)) for path in sorted((native / "UITests").glob("*.swift"))]
 file_refs = {
     path: add(path, "PBXFileReference", lastKnownFileType="sourcecode.swift", path=path, sourceTree="<group>")
     for path in all_sources
@@ -153,6 +150,7 @@ project_id = identifier("project")
 app_id = identifier("SnapGet target")
 extension_id = identifier("ShareExtension target")
 test_id = identifier("SnapGetTests target")
+ui_test_id = identifier("SnapGetUITests target")
 
 
 def dependency(name, target):
@@ -166,6 +164,7 @@ for name, kind, sources, source_folder, suffix in [
     ("ShareExtension", "app-extension", shared_sources + ["ShareExtension/ShareViewController.swift"], "ShareExtension", "appex"),
     ("SnapGet", "application", shared_sources + app_sources, "App", "app"),
     ("SnapGetTests", "bundle.unit-test", [path for path in all_sources if path.startswith("Tests/")], "Tests", "xctest"),
+    ("SnapGetUITests", "bundle.ui-testing", [path for path in all_sources if path.startswith("UITests/")], "UITests", "xctest"),
 ]:
     product = add(name + " product", "PBXFileReference", explicitFileType={
         "app": "wrapper.application", "appex": "wrapper.app-extension", "xctest": "wrapper.cfbundle",
@@ -173,9 +172,11 @@ for name, kind, sources, source_folder, suffix in [
     products.append(product)
     source_phase = add(name + " sources", "PBXSourcesBuildPhase", buildActionMask=2147483647,
         files=[add(name + path, "PBXBuildFile", fileRef=file_refs[path]) for path in sources], runOnlyForDeploymentPostprocessing=0)
-    common = add(name + " common product", "XCSwiftPackageProductDependency", productName="Common")
+    common = None if kind == "bundle.ui-testing" else add(
+        name + " common product", "XCSwiftPackageProductDependency", productName="Common")
     framework_phase = add(name + " frameworks", "PBXFrameworksBuildPhase", buildActionMask=2147483647,
-        files=[add(name + " link Common", "PBXBuildFile", productRef=common)], runOnlyForDeploymentPostprocessing=0)
+        files=[add(name + " link Common", "PBXBuildFile", productRef=common)] if common else [],
+        runOnlyForDeploymentPostprocessing=0)
     resource_phase = add(name + " resources", "PBXResourcesBuildPhase", buildActionMask=2147483647,
         files=[] if suffix == "xctest" else [add(name + " resource " + ref, "PBXBuildFile", fileRef=ref)
             for ref in ([web, assets] if suffix == "app" else [web])], runOnlyForDeploymentPostprocessing=0)
@@ -201,7 +202,10 @@ for name, kind, sources, source_folder, suffix in [
         "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"],
         "SKIP_INSTALL": "NO" if suffix == "app" else "YES",
     }
-    if suffix == "xctest":
+    if kind == "bundle.ui-testing":
+        settings.update({"GENERATE_INFOPLIST_FILE": "YES", "TEST_TARGET_NAME": "SnapGet",
+                         "CODE_SIGN_STYLE": "Automatic", "PROVISIONING_PROFILE_SPECIFIER": ""})
+    elif suffix == "xctest":
         settings.update({"GENERATE_INFOPLIST_FILE": "YES", "INFOPLIST_FILE": "Tests/Info.plist",
                          "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/SnapGet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SnapGet",
                          "BUNDLE_LOADER": "$(TEST_HOST)", "CODE_SIGNING_ALLOWED": "NO"})
@@ -214,7 +218,7 @@ for name, kind, sources, source_folder, suffix in [
         })
     targets.append(add(name + " target", "PBXNativeTarget", buildConfigurationList=configurations(name, settings),
         buildPhases=phases, buildRules=[], dependencies=dependencies, name=name,
-        packageProductDependencies=[common], productName=name, productReference=product,
+        packageProductDependencies=[common] if common else [], productName=name, productReference=product,
         productType="com.apple.product-type." + kind))
 
 products_group = add("Products", "PBXGroup", children=products, name="Products", sourceTree="<group>")
@@ -252,6 +256,7 @@ write_if_changed(schemes / "SnapGet.xcscheme", f'''<?xml version="1.0" encoding=
   </BuildActionEntries></BuildAction>
   <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="NO"><Testables>
     <TestableReference skipped="NO">{buildable(test_id, "SnapGetTests", "xctest")}</TestableReference>
+    <TestableReference skipped="NO">{buildable(ui_test_id, "SnapGetUITests", "xctest")}</TestableReference>
   </Testables></TestAction>
   <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0">{buildable(app_id, "SnapGet", "app")}</BuildableProductRunnable></LaunchAction>
   <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"><BuildableProductRunnable runnableDebuggingMode="0">{buildable(app_id, "SnapGet", "app")}</BuildableProductRunnable></ProfileAction>

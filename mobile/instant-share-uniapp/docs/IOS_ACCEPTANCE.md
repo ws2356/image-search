@@ -32,11 +32,21 @@ Created: 2026-12-09
 
 最终发行归档为 `native/ios/build/SnapGet.xcarchive`，IPA 为 `native/ios/build/ipa/SnapGet.ipa`（约 12 MB）。发行 IPA 用于 App Store Connect，真机人工测试请用 Xcode 运行开发签名 Debug 包。构建日志分别为 `build/final-device.log`、`build/final-simulator.log`、`build/final-archive.log` 和 `build/final-export.log`，均相对于 `native/ios`。产物和测试证据留在本机忽略目录，不提交二进制包或证书。
 
+## 2026-12-10 覆盖升级启动修复
+
+真机人工测试发现覆盖安装后首页黑屏，切到后台时报 `SwiftUICore/Logging.swift:232: Fatal error: Missing AppGraph`。手机的系统场景恢复记录仍指向旧版 `SwiftUI.AppSceneDelegate` 和 `InstantShare.RootView`；新版纯 UIKit 应用入口不能提供该场景需要的 SwiftUI AppGraph。前一轮的单测在测试宿主内直接创建网页控制器，没有覆盖旧版场景恢复路径。
+
+已在独立模拟器用最小 SwiftUI 旧版测试包保存场景，再覆盖安装 UIKit 版本，复现相同黑屏和异常。仅补 `configurationForConnecting` 无效。修复保留 SwiftUI `App` / `WindowGroup` 应用生命周期，并通过 `UIViewControllerRepresentable` 承载现有网页控制器，继续处理 Universal Links 与发现服务的前后台生命周期；没有删除 App 数据或恢复记录。
+
+保留旧场景后的自动化回归：`pnpm test:ios --upgrade 2DFC098E-D657-4DB6-A9E5-1CF60F9428D3`，共 16 项通过、0 失败、0 跳过。新增 XCUITest 验证真实应用首页、连续两次前后台切换及终止后冷启动；原有 15 项原生/PC 协议/页面测试继续通过。证据为 `native/ios/build/tests/run-1796833247294/Results.xcresult`，同目录保留 `legacy-scene.data` 和 `test.log`。
+
+修复后的真机 Debug App + Share Extension 构建通过，`codesign --verify --deep --strict` 通过；产物为 `native/ios/build/device/derived-data/Build/Products/Debug-iphoneos/SnapGet.app`，日志为 `native/ios/build/scene-fix-device.log`。尚待用户在原 iPhone 上直接覆盖安装，人工确认本次启动修复。
+
 ## 人工测试
 
 使用 Xcode 打开 `native/ios/SnapGet.xcodeproj`，先执行 `pnpm ios:prepare`，选择已注册 iPhone，运行 `SnapGet` scheme 的 Debug 配置。App 和 Extension 应显示相同版本与构建号。
 
-1. **安装与升级**：覆盖安装旧 SnapGet，检查原有已信任电脑仍在设置中，首次发送无需重新输入 PIN。首次全新安装应展示使用说明。
+1. **安装与升级**：保留旧 SnapGet，直接覆盖安装；首页应正常显示，不应黑屏。检查原有已信任电脑仍在设置中，首次发送无需重新输入 PIN。首次全新安装应展示使用说明。
 2. **局域网发现**：允许局域网权限，同 Wi-Fi 搜索电脑；检查多地址、重搜、电脑离线和拒绝权限时的行为。IP 改变后仍应按设备身份复用信任。
 3. **首次配对**：从首页选择文本/图片发送；输入错误四位 PIN，再输入正确 PIN；分别验证取消配对与电脑退出。
 4. **手机发送**：选择照片、文件和剪贴板文本/链接/图片；确认原文件名和字节内容，最多 10 个附件，选择电脑后才发送。
@@ -45,6 +55,6 @@ Created: 2026-12-09
 7. **扫码接收**：首次允许/拒绝相机权限、取消扫描、扫描无效二维码、扫描有效分享；验证文本、HTML、链接、图片、文件、单项及多项统一卡片。
 8. **系统链接**：分别从 App 关闭及运行状态点击 `https://dl.boldman.net/share?...`，验证 Universal Link 路由。此项依赖网站 AASA 与既有 App ID 的关联配置。
 9. **逐项操作**：复制文本/HTML、复制及打开链接、预览图片、系统分享图片/文件并保存到相册或文件 App。iPad 上分享面板应正确定位。
-10. **异常与生命周期**：大文件中断网络、取消传输、部分接收失败并单项重试；已完成项仍可操作；新系统分享不会被旧结果覆盖；切后台/回前台及页面重建后检查状态。
+10. **异常与生命周期**：大文件中断网络、取消传输、部分接收失败并单项重试；已完成项仍可操作；新系统分享不会被旧结果覆盖；连续两次切后台/回前台、强制终止后冷启动及页面重建后检查状态。
 11. **信任管理**：忘记电脑后再次发送应重新配对；电脑更换身份/证书时不能绕过 TLS 检查。
 12. **扩展退出**：完成、取消、提取失败后关闭分享扩展，回到来源 App；再次分享能正常开始新会话。
