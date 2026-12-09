@@ -115,7 +115,7 @@ onUnmounted(() => {
       <VanButton class="settings-button" icon="setting-o" aria-label="设置" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
-      请在 SnapGet Android App 中使用。浏览器可预览页面。
+      请在 SnapGet App 中使用。浏览器可预览页面。
       <VanButton size="small" plain type="primary" @click="refresh">连接应用</VanButton>
     </VanNoticeBar>
     <VanNoticeBar v-if="state.error && state.error !== flow?.message" wrapable color="var(--sg-danger)" background="var(--sg-danger-soft)" role="alert">{{ state.error }}</VanNoticeBar>

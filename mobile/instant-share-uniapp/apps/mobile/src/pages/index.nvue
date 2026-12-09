@@ -66,7 +66,7 @@ export default {
           this.reply(request.id, true, {
             available: false,
             platform: uni.getSystemInfoSync().platform,
-            message: "当前安装包未包含 SnapGet 原生插件，请安装项目生成的 Android 安装包。",
+            message: "当前安装包未包含 SnapGet 原生插件，请安装项目生成的安装包。",
           });
         } else if (request.method === "scanShareLink") {
           if (this.scanning) {
