@@ -42,6 +42,8 @@ Created: 2026-12-09
 
 修复后的真机 Debug App + Share Extension 构建通过，`codesign --verify --deep --strict` 通过；产物为 `native/ios/build/device/derived-data/Build/Products/Debug-iphoneos/SnapGet.app`，日志为 `native/ios/build/scene-fix-device.log`。尚待用户在原 iPhone 上直接覆盖安装，人工确认本次启动修复。
 
+Release 发行签名归档和 App Store Connect IPA 已用本次修复重新生成，归档的 App + Extension 深度签名校验通过。产物仍为 `native/ios/build/SnapGet.xcarchive` 和 `native/ios/build/ipa/SnapGet.ipa`（约 11 MB），日志为 `native/ios/build/scene-fix-archive.log` 和 `native/ios/build/scene-fix-export.log`；未上传 App Store Connect。
+
 ## 人工测试
 
 使用 Xcode 打开 `native/ios/SnapGet.xcodeproj`，先执行 `pnpm ios:prepare`，选择已注册 iPhone，运行 `SnapGet` scheme 的 Debug 配置。App 和 Extension 应显示相同版本与构建号。
