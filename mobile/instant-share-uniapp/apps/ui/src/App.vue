@@ -111,7 +111,6 @@ onUnmounted(() => {
     <header v-if="!settingsOpen" class="brand">
       <span class="brand-mark" aria-hidden="true"><VanIcon name="exchange" /></span>
       <div class="brand-copy"><h1>SnapGet</h1><p>手机与电脑，直接分享</p></div>
-      <VanTag plain type="primary">局域网</VanTag>
       <VanButton class="settings-button" icon="setting-o" aria-label="设置" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
