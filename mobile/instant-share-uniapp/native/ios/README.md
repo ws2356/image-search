@@ -35,6 +35,8 @@ pnpm ios:prepare
 
 会话控制器独立于网页生命周期，单个宿主一次只有一个活动会话。页面重建后读取有版本的快照。取消会关闭当前 URLSession，并阻止旧任务写回新的会话。App 和 Extension 是 iOS 管理的独立进程，各自拥有会话；Extension 在自身界面中直接传输，不依赖跳转主 App。
 
+网页到原生的消息在 `window.uni.postMessage` 适配入口按 JSON 契约序列化并还原为普通对象，再交给 WebKit。Vue 响应式对象不能直接传入 `WKScriptMessageHandler`；嵌套的电脑信息可能被 WebKit 丢弃，使发送在建立会话前就因缺少参数失败。主 App 和 Extension 使用同一入口。
+
 发送流程先检查普通文件所需的 `mobile_to_pc.file_upload`；只有严格布尔 `true` 才配对或上传。纯图片保留图片协议，视频、普通文件及图片/视频混合批次使用文件协议，每批最多 10 个附件；附件优先于随附文字。图片预览只解码缩略图，文本文件只读取前 8 KiB。
 
 接收始终使用统一清单，包括单项内容；逐项调用下载端点以完成领取。内联文本与清单核对，文件通过 URLSession 下载到磁盘，不整文件载入内存。取消/部分失败保留已完成项，失败项可单独重试。
@@ -98,7 +100,7 @@ pnpm test:ios <模拟器 UUID>
 pnpm test:ios --upgrade <专用模拟器 UUID>
 ```
 
-`test:ios` 先构建离线页面，再启动隔离的实际桌面 HTTP/TLS 服务，运行 XCTest 和真正启动 App 的 XCUITest，结束后关闭自己的 PC 服务。UI 测试检查首页按钮、连续两次前后台切换、终止后的冷启动，避免仅在单测内创建网页控制器而漏掉应用入口错误。默认选择现有 iPhone 模拟器；只有运行时、没有设备时会创建 `SnapGet iOS Tests`。需要在 Xcode 安装 iOS Simulator runtime，也可以使用：
+`test:ios` 先构建离线页面，再启动隔离的实际桌面 HTTP/TLS 服务，运行 XCTest 和真正启动 App 的 XCUITest，结束后关闭自己的 PC 服务。页面集成测试在真实 WKWebView 中点击电脑选项和发送按钮，验证图片、21 MiB 视频类型附件和普通文件传输后的 SHA-256，覆盖 Vue 响应式参数跨桥接路径；系统选取与分享仍需真机验收。UI 测试检查首页按钮、连续两次前后台切换、终止后的冷启动，避免仅在单测内创建网页控制器而漏掉应用入口错误。默认选择现有 iPhone 模拟器；只有运行时、没有设备时会创建 `SnapGet iOS Tests`。需要在 Xcode 安装 iOS Simulator runtime，也可以使用：
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \

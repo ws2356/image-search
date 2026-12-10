@@ -33,7 +33,8 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
         configuration.userContentController.add(WeakMessageHandler(self), name: "snapget")
         configuration.userContentController.addUserScript(WKUserScript(source: """
             window.uni = { postMessage: function(message) {
-              window.webkit.messageHandlers.snapget.postMessage(message.data);
+              // WebKit drops nested Vue proxies; materialize the JSON bridge contract first.
+              window.webkit.messageHandlers.snapget.postMessage(JSON.parse(JSON.stringify(message.data)));
             }};
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: configuration)

@@ -44,6 +44,16 @@ Created: 2026-12-09
 
 Release 发行签名归档和 App Store Connect IPA 已用本次修复重新生成，归档的 App + Extension 深度签名校验通过。产物仍为 `native/ios/build/SnapGet.xcarchive` 和 `native/ios/build/ipa/SnapGet.ipa`（约 11 MB），日志为 `native/ios/build/scene-fix-archive.log` 和 `native/ios/build/scene-fix-export.log`；未上传 App Store Connect。
 
+## 2026-12-10 图片、视频和文件发送修复
+
+真机系统分享入口可展示附件，但点击发送时报 `NATIVE_ERROR: 未能读取数据，因为数据丢失。`。网页将 Vue 响应式电脑对象直接交给 WebKit，原生收到的请求中整个 `params.device` 字段被丢弃；解析电脑地址因此失败，尚未开始读取上传文件。修复前的真实 WKWebView 诊断记录见 `native/ios/build/tests/run-1796915916572/test.log`，可对照网页完整请求与原生仅剩 `payloadId` 的参数。
+
+共用宿主现在先按 JSON 契约序列化并还原请求，再调用 WebKit 消息入口，确保 App 和 Share Extension 都收到普通对象。新增页面集成回归在真实 Vue 页面点击电脑选项和发送按钮，通过实际桌面 HTTP/TLS 服务完成图片、21 MiB 视频类型附件和普通文件发送，逐一核对桌面副本的 SHA-256；覆盖首次 PIN 配对和后续免 PIN 发送。视频类型附件使用合成字节验证流式上传，不替代真实相册视频和文件提供方的人工测试。
+
+`pnpm test:ios 2DFC098E-D657-4DB6-A9E5-1CF60F9428D3`：17 项通过、0 失败、0 跳过，包含原有协议及生命周期回归。最终测试证据：`native/ios/build/tests/run-1796916291992/Results.xcresult`，同目录 `test.log`。
+
+修复后的 Debug 真机 App 和 Share Extension 已使用既有开发签名构建通过，两者 `codesign --verify --deep --strict` 校验通过。产物为 `native/ios/build/device/derived-data/Build/Products/Debug-iphoneos/SnapGet.app`，构建日志为 `native/ios/build/media-fix-device.log`。本次更新开发签名产物，Release 归档和 IPA 仍为上一轮场景修复版本；请通过 Xcode Debug 覆盖安装复测系统分享图片、原始视频和普通文件。
+
 ## 人工测试
 
 使用 Xcode 打开 `native/ios/SnapGet.xcodeproj`，先执行 `pnpm ios:prepare`，选择已注册 iPhone，运行 `SnapGet` scheme 的 Debug 配置。App 和 Extension 应显示相同版本与构建号。

@@ -4,6 +4,8 @@
 
 import Common
 import CryptoKit
+import UIKit
+import WebKit
 import XCTest
 @testable import SnapGet
 
@@ -25,17 +27,17 @@ final class ProtocolIntegrationTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func makeController() async throws -> (SessionController, Endpoint) {
+    private func makeController(_ supplied: SessionController? = nil) async throws -> (SessionController, Endpoint) {
         _ = try await control("/features/supported")
         let state = try await control()
         let endpoint = Endpoint(id: "ios-fixture-\(state["httpPort"]!)",
             deviceId: try XCTUnwrap(state["deviceId"] as? String), name: "PC transfer fixture",
             hosts: ["127.0.0.1"], httpPort: try XCTUnwrap(state["httpPort"] as? Int),
             tlsPort: try XCTUnwrap(state["tlsPort"] as? Int))
-        let trusts = TrustRepository()
+        let trusts = supplied?.trusts ?? TrustRepository()
         try await trusts.initialize()
         if trusts.peers.contains(where: { $0.deviceId == endpoint.deviceId }) { try await trusts.forget(endpoint.deviceId) }
-        let controller = SessionController(shares: try ShareStore(), trusts: trusts)
+        let controller = try supplied ?? SessionController(shares: ShareStore(), trusts: trusts)
         try await controller.initialize()
         return (controller, endpoint)
     }
@@ -152,6 +154,72 @@ final class ProtocolIntegrationTests: XCTestCase {
         XCTAssertEqual(hashes?[image.lastPathComponent], SHA256.hash(data: imageData).map { String(format: "%02x", $0) }.joined())
         XCTAssertEqual(hashes?[video.lastPathComponent], SHA256.hash(data: videoData).map { String(format: "%02x", $0) }.joined())
         try await finish(controller)
+    }
+
+    func testPageSendButtonUploadsImagesVideosAndFilesThroughNativeBridge() async throws {
+        let host = ShareWebViewController()
+        host.loadViewIfNeeded()
+        defer { host.controller?.suspendDiscovery() }
+        let (controller, endpoint) = try await makeController(XCTUnwrap(host.controller))
+        let web = try XCTUnwrap(host.view.subviews.compactMap { $0 as? WKWebView }.first)
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            let text = (try? await web.evaluateJavaScript("document.body.innerText")) as? String ?? ""
+            if text.contains("发送到电脑"), !text.contains("连接应用") { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        _ = try await controller.handle("stopDiscovery", params: [:])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let image = try XCTUnwrap(UIImage(systemName: "star")?.pngData())
+        let cases: [(String, InstantSharePayloadType, String, Data)] = [
+            ("桥接原图.png", .image, "image/png", image),
+            ("桥接原视频.mp4", .video, "video/mp4", Data(repeating: 0x7B, count: 21 * 1024 * 1024)),
+            ("桥接文件.bin", .file, "application/octet-stream", Data([0, 255, 1, 2])),
+        ]
+        for (name, type, mime, bytes) in cases {
+            let source = directory.appendingPathComponent(name)
+            try bytes.write(to: source)
+            try controller.accept([InstantSharePayloadEnvelope(payloadType: type, textContent: nil,
+                fileURL: source, filename: name, contentType: mime, fileSizeBytes: Int64(bytes.count))])
+            var snapshot = try XCTUnwrap(controller.snapshot().jsonObject() as? [String: Any])
+            snapshot["devices"] = [try endpoint.jsonObject()]
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
+            _ = try await web.evaluateJavaScript("window.SnapGetEvent(\(json));")
+            // Click the actual Vue controls so the request contains the page's reactive device.
+            _ = try await web.evaluateJavaScript("document.querySelector('input[name=\"device\"]').click();")
+            let ready = Date().addingTimeInterval(5)
+            var enabled = false
+            while Date() < ready {
+                enabled = try await web.evaluateJavaScript("""
+                    Array.from(document.querySelectorAll('button'))
+                        .some(button => button.textContent.includes('发送到选中的电脑') && !button.disabled)
+                    """) as? Bool ?? false
+                if enabled { break }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTAssertTrue(enabled, "Send button must become enabled for \(name)")
+            _ = try await web.evaluateJavaScript("""
+                Array.from(document.querySelectorAll('button'))
+                    .find(button => button.textContent.includes('发送到选中的电脑')).click();
+                """)
+            let started = Date().addingTimeInterval(5)
+            while controller.flow == nil && Date() < started {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let page = try await web.evaluateJavaScript("document.body.innerText") as? String ?? ""
+            guard controller.flow != nil else {
+                XCTFail("Page could not start sending \(name): \(page)")
+                return
+            }
+            if type == .image { try await pair(controller) }
+            else { try await wait(controller, phases: ["completed"]) }
+            let state = try await control()
+            let hashes = state["uploadsSha256"] as? [String: String]
+            XCTAssertEqual(hashes?[name], SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+            try await finish(controller)
+        }
     }
 
     func testUnifiedReceiveForEveryContentTypeAndPartialRetry() async throws {
