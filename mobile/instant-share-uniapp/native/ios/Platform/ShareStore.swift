@@ -52,17 +52,23 @@ final class ShareStore {
         guard let payload = inbox.first(where: { $0.id == id }) else { return }
         payload.attachments.forEach { remove($0.handle) }
         inbox.removeAll { $0.id == id }
+        entryError = ""
     }
 
     @discardableResult
     func accept(_ envelopes: [InstantSharePayloadEnvelope]) throws -> Bool {
         guard !envelopes.isEmpty else { return false }
-        let attachments = envelopes.filter { $0.fileURL != nil }
-        var staged: [OutboundFile] = []
         defer { InstantSharePayloadExtractor.removeTemporaryFiles(envelopes.compactMap(\.fileURL)) }
+        guard inbox.isEmpty else {
+            throw NativeFailure(message: "请先删除当前待发送内容，再选择其他内容。")
+        }
+        let attachments = envelopes.filter { $0.fileURL != nil }
+        guard (attachments.isEmpty ? envelopes.count : attachments.count) == 1 else {
+            throw NativeFailure(message: "每次只能分享一项内容，请重新选择。")
+        }
+        var staged: [OutboundFile] = []
         do {
             if !attachments.isEmpty {
-                guard attachments.count <= 10 else { throw NativeFailure(message: "每次最多分享 10 个附件。") }
                 for envelope in attachments {
                     guard let source = envelope.fileURL else { continue }
                     let (handle, destination) = try allocate(filename: envelope.filename ?? source.lastPathComponent)

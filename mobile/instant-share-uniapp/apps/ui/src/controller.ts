@@ -77,6 +77,7 @@ export class ApplicationController {
 
   /** System pickers and explicit clipboard reads fill the same native inbox as incoming shares. */
   async selectContent(source: "photos" | "files" | "clipboard"): Promise<void> {
+    if (this.state.busy || this.state.snapshot.inbox.length) return;
     await this.action("selectContent", { source });
   }
 

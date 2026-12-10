@@ -84,6 +84,9 @@ public final class SnapGetModule extends UniModule {
 
     private void selectContent(Activity activity, String source, UniJSCallback callback) {
         if (pickerCallback != null) throw new IllegalStateException("请先完成当前内容选择。");
+        if (!controller.shares.snapshot().getAsJsonArray("inbox").isEmpty()) {
+            throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
+        }
         if ("clipboard".equals(source)) {
             ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             ClipData clip = clipboard.getPrimaryClip();
@@ -99,10 +102,9 @@ public final class SnapGetModule extends UniModule {
         Intent picker;
         if ("photos".equals(source) && Build.VERSION.SDK_INT >= 33) {
             picker = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
-            picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(10, MediaStore.getPickImagesMaxLimit()));
         } else {
             picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("photos".equals(source) ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                .setType("photos".equals(source) ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
         }
         activity.startActivityForResult(picker, CONTENT_REQUEST);
         pickerCallback = callback;

@@ -202,25 +202,24 @@ onUnmounted(() => {
         </article>
       </section>
       <section class="card" aria-label="发送到电脑">
-        <div class="send-heading"><h2>发送到电脑</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy" @click="sourcePickerOpen = true">选择内容</VanButton></div>
-        <p v-if="!state.snapshot.inbox.length" class="muted">选择照片、文件或粘贴剪贴板内容，预览后选择电脑发送。也支持其他应用的系统分享。</p>
-        <article v-for="entry in state.snapshot.inbox" :key="entry.id" class="outbound" :class="{ selected: state.selectedPayloadId === entry.id }">
+        <div class="send-heading"><h2>发送到电脑</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy || !!payload" @click="sourcePickerOpen = true">选择内容</VanButton></div>
+        <p v-if="!payload" class="muted">每次选择一项照片、文件或剪贴板内容，预览后选择电脑发送。也支持其他应用的系统分享。</p>
+        <p v-else class="muted">每次只能发送一项内容，点击卡片右上角 × 删除后可重新选择。</p>
+        <article v-if="payload" class="outbound">
           <div class="outbound-heading">
-            <label><input v-model="state.selectedPayloadId" type="radio" name="payload" :value="entry.id">
-              <span>{{ entry.type === "image" ? `${outboundFiles(entry).length} 张图片` : entry.type === "file" ? `${outboundFiles(entry).length} 个文件` : entry.type === "link" ? "链接" : "文本" }}</span>
-            </label>
-            <VanButton size="small" plain :disabled="state.busy" @click="controller.action('dismiss', { id: entry.id })">移除</VanButton>
+            <span>{{ ({ image: "图片", file: "文件", link: "链接", text: "文本" })[payload.type] }}</span>
+            <VanButton class="remove-content" size="small" plain icon="cross" aria-label="删除待发送内容" :disabled="state.busy" @click="controller.action('dismiss', { id: payload.id })" />
           </div>
-          <p v-if="entry.text" class="content outbound-text" :class="{ mono: entry.type === 'link' }">{{ entry.text }}</p>
-          <ul v-if="outboundFiles(entry).length" class="outbound-files">
-            <li v-for="file in outboundFiles(entry)" :key="file.handle">
+          <p v-if="payload.text" class="content outbound-text" :class="{ mono: payload.type === 'link' }">{{ payload.text }}</p>
+          <ul v-if="outboundFiles(payload).length" class="outbound-files">
+            <li v-for="file in outboundFiles(payload)" :key="file.handle">
               <img v-if="file.previewUrl" :src="file.previewUrl" :alt="file.filename" loading="lazy">
               <span v-else class="file-icon" aria-hidden="true"><VanIcon :name="outboundFileIcon(file)" /></span>
               <div class="item-title"><h3>{{ file.filename }}</h3><p class="muted">{{ size(file.sizeBytes) }}</p></div>
               <p v-if="file.previewText" class="content outbound-text">{{ file.previewText }}</p>
             </li>
           </ul>
-          <p v-if="entry.ignored" class="ignored">本次另有 {{ entry.ignored }} 项未加入发送内容（附件优先，每次最多 10 项）。</p>
+          <p v-if="payload.ignored" class="ignored">本次另有 {{ payload.ignored }} 项附带内容未加入发送，仅发送所选附件。</p>
         </article>
         <div class="search-heading"><h3>附近的电脑</h3><VanButton size="small" plain icon="replay" :disabled="!state.available" @click="controller.discover()">重新搜索电脑</VanButton></div>
         <div v-if="state.searching" class="empty-state" role="status"><VanLoading size="24" /><p>正在搜索局域网中的电脑…</p></div>

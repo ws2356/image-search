@@ -40,14 +40,14 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
             if source == "photos" {
                 var configuration = PHPickerConfiguration()
                 configuration.filter = .images
-                configuration.selectionLimit = 10
+                configuration.selectionLimit = 1
                 configuration.preferredAssetRepresentationMode = .current
                 let picker = PHPickerViewController(configuration: configuration)
                 picker.delegate = self
                 host.present(picker, animated: true)
             } else {
                 let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
-                picker.allowsMultipleSelection = true
+                picker.allowsMultipleSelection = false
                 picker.delegate = self
                 host.present(picker, animated: true)
             }
@@ -66,7 +66,7 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard urls.count <= 10 else { complete(.failure(NativeFailure(message: "每次最多分享 10 个附件。"))); return }
+        guard urls.count <= 1 else { complete(.failure(NativeFailure(message: "每次只能分享一项内容，请重新选择。"))); return }
         var envelopes: [InstantSharePayloadEnvelope] = []
         do {
             for url in urls {

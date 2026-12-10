@@ -91,6 +91,11 @@ public final class PlatformInstrumentation extends Instrumentation {
         JsonObject staged = payload.getAsJsonArray("images").get(0).getAsJsonObject();
         String handle = staged.get("handle").getAsString();
         check(Arrays.equals(bytes, Files.readAllBytes(store.file(handle).toPath())), "Content URI bytes must be preserved");
+        check(!store.accept(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "second")),
+            "A second item must be rejected while the first is pending");
+        check(store.snapshot().getAsJsonArray("inbox").size() == 1 &&
+            store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject().get("id").equals(payload.get("id")),
+            "Rejected input must preserve the original item");
         store.dismiss(payload.get("id").getAsString());
         check(store.snapshot().getAsJsonArray("inbox").isEmpty(), "Dismiss must remove inbox payload");
         Intent mixed = new Intent(image).putExtra(Intent.EXTRA_TEXT, "text wins");
@@ -115,11 +120,9 @@ public final class PlatformInstrumentation extends Instrumentation {
         ArrayList<Uri> mixedUris = new ArrayList<>();
         mixedUris.add(uri);
         mixedUris.add(documentUri);
-        store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, mixedUris));
-        payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
-        check("file".equals(payload.get("type").getAsString()) && payload.getAsJsonArray("files").size() == 2,
-            "Mixed document and photo shares keep every attachment in a file batch");
-        store.dismiss(payload.get("id").getAsString());
+        check(!store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, mixedUris)),
+            "Multiple attachments must be rejected");
+        check(store.snapshot().getAsJsonArray("inbox").isEmpty(), "Rejected batches must not add any content");
         File thumbnailName = new File(fixtures, ".preview.jpg");
         byte[] png = android.util.Base64.decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -138,11 +141,11 @@ public final class PlatformInstrumentation extends Instrumentation {
         check(!original.exists() && !thumbnail.exists(), "Dismiss removes original and thumbnail together");
         ArrayList<Uri> many = new ArrayList<>();
         for (int index = 0; index < 12; index++) many.add(uri);
-        store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many));
-        payload = store.snapshot().getAsJsonArray("inbox").get(0).getAsJsonObject();
-        check(payload.getAsJsonArray("images").size() == 10 && payload.get("ignored").getAsInt() == 2,
-            "At most ten incoming items are selected");
-        store.dismiss(payload.get("id").getAsString());
+        check(!store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many)),
+            "Multiple images must be rejected");
+        check(store.snapshot().getAsJsonArray("inbox").isEmpty() &&
+            store.snapshot().get("entryError").getAsString().contains("每次只能分享一项"),
+            "Rejected batches must explain the single-item limit");
         store.accept(new Intent(Intent.ACTION_SEND).setType("video/mp4"));
         check(!store.snapshot().get("entryError").getAsString().isEmpty(), "Unsupported input must be visible");
     }
@@ -176,8 +179,8 @@ public final class PlatformInstrumentation extends Instrumentation {
         check(queued.getAsJsonObject("flow").get("id").equals(snapshot.getAsJsonObject("flow").get("id")),
             "Incoming content must not replace an active connection");
         check("connecting".equals(queued.getAsJsonObject("flow").get("phase").getAsString()),
-            "Incoming content must be staged before the active network request finishes");
-        check(queued.getAsJsonArray("inbox").size() == 2, "The active payload and new content must remain available");
+            "Rejected input must leave the active connection unchanged");
+        check(queued.getAsJsonArray("inbox").size() == 1, "An active transfer must keep only its original payload");
         JsonObject cancel = new JsonObject();
         cancel.addProperty("flowId", snapshot.getAsJsonObject("flow").get("id").getAsString());
         CompletableFuture<JsonObject> canceled = new CompletableFuture<>();
@@ -191,7 +194,7 @@ public final class PlatformInstrumentation extends Instrumentation {
         controller.request("finish", cancel, finished::complete, finished::completeExceptionally);
         check(!finished.get(5, TimeUnit.SECONDS).has("flow"), "Finished flow must be released");
         JsonObject dismiss = new JsonObject();
-        dismiss.addProperty("id", queued.getAsJsonArray("inbox").get(1).getAsJsonObject().get("id").getAsString());
+        dismiss.addProperty("id", payload.get("id").getAsString());
         request(controller, "dismiss", dismiss);
     }
 
@@ -213,7 +216,7 @@ public final class PlatformInstrumentation extends Instrumentation {
         for (int attempt = 0; attempt < 2; attempt++) {
             JsonObject ready = accept(controller, new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Android device → PC " + attempt));
-            check(!ready.has("flow"), "A new share must leave a completed flow without an explicit finish");
+            check(!ready.has("flow"), "A finished share must leave room for the next item");
             check(ready.getAsJsonArray("inbox").size() == 1, "Only the new share must remain after finishing the old send");
             JsonObject payload = ready.getAsJsonArray("inbox").get(0).getAsJsonObject();
             check(payload.get("text").getAsString().endsWith(" " + attempt), "The pending payload must be the new share");
@@ -227,10 +230,7 @@ public final class PlatformInstrumentation extends Instrumentation {
                 JsonObject queued = accept(controller, new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, "queued during PIN"));
                 check(queued.getAsJsonObject("flow").equals(current), "A new share must not interrupt active pairing");
-                check(queued.getAsJsonArray("inbox").size() == 2, "Active pairing must keep both pending payloads");
-                JsonObject dismiss = new JsonObject();
-                dismiss.addProperty("id", queued.getAsJsonArray("inbox").get(1).getAsJsonObject().get("id").getAsString());
-                request(controller, "dismiss", dismiss);
+                check(queued.getAsJsonArray("inbox").size() == 1, "Active pairing must reject a second payload");
                 JsonObject pin = new JsonObject();
                 pin.addProperty("flowId", current.get("id").getAsString());
                 try {
@@ -271,11 +271,10 @@ public final class PlatformInstrumentation extends Instrumentation {
                 check(rejected.getAsJsonObject("flow").equals(state.getAsJsonObject("flow")),
                     "An unreadable share must preserve the completed result");
                 check(!rejected.get("entryError").getAsString().isEmpty(), "Rejected input must report its error");
-            } else {
-                JsonObject finish = new JsonObject();
-                finish.addProperty("flowId", state.getAsJsonObject("flow").get("id").getAsString());
-                request(controller, "finish", finish);
             }
+            JsonObject finish = new JsonObject();
+            finish.addProperty("flowId", state.getAsJsonObject("flow").get("id").getAsString());
+            request(controller, "finish", finish);
         }
         for (String kind : Arrays.asList("text", "html", "link")) {
             JsonObject inlineLink = fixture.getAsJsonObject("links").getAsJsonObject(kind).deepCopy();

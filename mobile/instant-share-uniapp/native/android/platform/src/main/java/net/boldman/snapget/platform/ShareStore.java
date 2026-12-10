@@ -67,7 +67,7 @@ public final class ShareStore {
             if (!Intent.ACTION_SEND.equals(intent.getAction()) &&
                 !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return false;
             synchronized (this) {
-                if (inbox.size() >= 10) throw new IllegalStateException("待发送分享过多，请先处理现有分享。");
+                if (!inbox.isEmpty()) throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
             }
             List<Uri> uris = new ArrayList<>();
             if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
@@ -84,6 +84,7 @@ public final class ShareStore {
                 }
             }
             if (intent.getData() != null && !uris.contains(intent.getData())) uris.add(intent.getData());
+            if (uris.size() > 1) throw new IllegalArgumentException("每次只能分享一项内容，请重新选择。");
             CharSequence sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             String text = sharedText == null ? "" : sharedText.toString();
             if (text.length() > 1024 * 1024) throw new IllegalArgumentException("分享文本过大。");
@@ -95,10 +96,8 @@ public final class ShareStore {
                 payload.addProperty("type", text.matches("(?s)^https?://\\S+$") ? "link" : "text");
                 payload.addProperty("text", text);
             } else {
-                int considered = 0;
                 boolean allImages = true;
                 for (Uri uri : uris) {
-                    if (++considered > 10) { ignored++; continue; }
                     if (!"content".equals(uri.getScheme())) { ignored++; continue; }
                     String mime = context.getContentResolver().getType(uri);
                     if (mime == null) mime = "application/octet-stream";
@@ -119,7 +118,7 @@ public final class ShareStore {
             }
             payload.addProperty("ignored", ignored);
             synchronized (this) {
-                if (inbox.size() >= 10) throw new IllegalStateException("待发送分享过多，请先处理现有分享。");
+                if (!inbox.isEmpty()) throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
                 inbox.put(payload.get("id").getAsString(), payload);
                 entryError = "";
             }
@@ -154,6 +153,7 @@ public final class ShareStore {
     public synchronized void dismiss(String id) {
         JsonObject payload = inbox.remove(id);
         if (payload != null) {
+            entryError = "";
             JsonArray files = payload.has("files") ? payload.getAsJsonArray("files") : payload.getAsJsonArray("images");
             if (files != null) for (JsonElement file : files) {
                 remove(file.getAsJsonObject().get("handle").getAsString());

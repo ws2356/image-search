@@ -110,6 +110,9 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
             return ["text": text]
         }
         if method == "selectContent" {
+            guard controller.shares.inbox.isEmpty else {
+                throw NativeFailure(message: "请先删除当前待发送内容，再选择其他内容。")
+            }
             let content = try await picker.select(required(params, "source"))
             try controller.accept(content)
             return try controller.snapshot().jsonObject()

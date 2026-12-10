@@ -31,36 +31,62 @@ afterEach(() => {
 });
 
 describe("application snapshot ownership", () => {
-  it("auto-selects newly shared content and preserves a user's choice during discovery updates", () => {
+  it("auto-selects the pending item and preserves it during discovery updates", () => {
     const controller = new ApplicationController(new NativeBridge());
     const first = { id: "first", type: "text" as const, text: "first", ignored: 0 };
     const second = { id: "second", type: "file" as const, files: [], ignored: 0 };
     window.SnapGetEvent!({ ...empty(1), inbox: [first] });
     expect(controller.state.selectedPayloadId).toBe("first");
     controller.state.error = "Previous transfer failed";
-    window.SnapGetEvent!({ ...empty(2), inbox: [first, second] });
-    expect(controller.state.selectedPayloadId).toBe("second");
-    expect(controller.state.error).toBe("");
-    controller.state.selectedPayloadId = "first";
-    window.SnapGetEvent!({ ...empty(3), inbox: [first, second] });
+    window.SnapGetEvent!({ ...empty(2), inbox: [first] });
     expect(controller.state.selectedPayloadId).toBe("first");
+    window.SnapGetEvent!({ ...empty(3), inbox: [] });
     window.SnapGetEvent!({ ...empty(4), inbox: [second] });
     expect(controller.state.selectedPayloadId).toBe("second");
-    window.SnapGetEvent!(empty(5));
+    expect(controller.state.error).toBe("");
+    window.SnapGetEvent!({ ...empty(5), inbox: [second] });
+    expect(controller.state.selectedPayloadId).toBe("second");
+    window.SnapGetEvent!(empty(6));
     expect(controller.state.selectedPayloadId).toBe("");
     controller.dispose();
   });
 
-  it("keeps the current preview when a picker is canceled", async () => {
+  it("blocks adding a second item from every content source", async () => {
     const controller = new ApplicationController(new NativeBridge());
     const snapshot = { ...empty(1), inbox: [{ id: "text", type: "text" as const, text: "keep", ignored: 0 }] };
     window.SnapGetEvent!(snapshot);
+    for (const source of ["photos", "files", "clipboard"] as const) await controller.selectContent(source);
+    expect(sent).toHaveLength(0);
+    expect(controller.state.snapshot.inbox).toEqual(snapshot.inbox);
+    controller.dispose();
+  });
+
+  it("allows choosing again after deleting the pending item", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    window.SnapGetEvent!({ ...empty(1), inbox: [{ id: "text", type: "text", text: "remove", ignored: 0 }] });
+    const dismiss = controller.action("dismiss", { id: "text" });
+    window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: empty(2) });
+    await dismiss;
+    expect(controller.state.selectedPayloadId).toBe("");
     const pending = controller.selectContent("photos");
-    expect(sent[0].method).toBe("selectContent");
-    expect(sent[0].params).toEqual({ source: "photos" });
-    window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: { ...snapshot, revision: 2 } });
+    expect(sent[1].method).toBe("selectContent");
+    window.SnapGetReceive!({ version: 1, id: sent[1].id, ok: true, result: {
+      ...empty(3), inbox: [{ id: "replacement", type: "text", text: "new", ignored: 0 }],
+    } });
     await pending;
-    expect(controller.state.selectedPayloadId).toBe("text");
+    expect(controller.state.selectedPayloadId).toBe("replacement");
+    controller.dispose();
+  });
+
+  it("blocks concurrent pickers and leaves no content after cancellation", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const pending = controller.selectContent("photos");
+    await controller.selectContent("files");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].params).toEqual({ source: "photos" });
+    window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: empty(1) });
+    await pending;
+    expect(controller.state.snapshot.inbox).toEqual([]);
     expect(controller.state.busy).toBe(false);
     controller.dispose();
   });

@@ -129,7 +129,7 @@ final class ProtocolIntegrationTests: XCTestCase {
         }
     }
 
-    func testMixedVideoAndImageUploadPreservesOriginalBytes() async throws {
+    func testImageAndVideoSendIndividuallyPreservesOriginalBytes() async throws {
         let (controller, endpoint) = try await makeController()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -140,20 +140,23 @@ final class ProtocolIntegrationTests: XCTestCase {
         let videoData = Data((0..<1024).map { UInt8($0 % 256) })
         try imageData.write(to: image)
         try videoData.write(to: video)
-        try controller.accept([
+        let envelopes = [
             InstantSharePayloadEnvelope(payloadType: .image, textContent: nil, fileURL: image,
                 filename: image.lastPathComponent, contentType: "image/png", fileSizeBytes: Int64(imageData.count)),
             InstantSharePayloadEnvelope(payloadType: .video, textContent: nil, fileURL: video,
                 filename: video.lastPathComponent, contentType: "video/mp4", fileSizeBytes: Int64(videoData.count)),
-        ])
-        XCTAssertEqual(controller.shares.inbox.last?.type, "file")
-        try await send(controller, endpoint: endpoint)
-        try await pair(controller)
-        XCTAssertEqual(controller.flow?.sentItems, 2)
+        ]
+        for (index, envelope) in envelopes.enumerated() {
+            try controller.accept([envelope])
+            try await send(controller, endpoint: endpoint)
+            if index == 0 { try await pair(controller) }
+            else { try await wait(controller, phases: ["completed"]) }
+            XCTAssertEqual(controller.flow?.sentItems, 1)
+            try await finish(controller)
+        }
         let hashes = try await control()["uploadsSha256"] as? [String: String]
         XCTAssertEqual(hashes?[image.lastPathComponent], SHA256.hash(data: imageData).map { String(format: "%02x", $0) }.joined())
         XCTAssertEqual(hashes?[video.lastPathComponent], SHA256.hash(data: videoData).map { String(format: "%02x", $0) }.joined())
-        try await finish(controller)
     }
 
     func testPageSendButtonUploadsImagesVideosAndFilesThroughNativeBridge() async throws {
@@ -169,6 +172,35 @@ final class ProtocolIntegrationTests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         _ = try await controller.handle("stopDiscovery", params: [:])
+        let hasLANBadge = try await web.evaluateJavaScript("!!document.querySelector('.brand .van-tag')") as? Bool ?? true
+        XCTAssertFalse(hasLANBadge)
+        try controller.accept([text("删除后重新选择")])
+        let rendered = Date().addingTimeInterval(5)
+        while Date() < rendered {
+            if try await web.evaluateJavaScript("!!document.querySelector('.remove-content')") as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let selectionDisabled = try await web.evaluateJavaScript("""
+            Array.from(document.querySelectorAll('button'))
+                .some(button => button.textContent.includes('选择内容') && button.disabled)
+            """) as? Bool ?? false
+        XCTAssertTrue(selectionDisabled)
+        _ = try await web.evaluateJavaScript("document.querySelector('button[aria-label=\"删除待发送内容\"]').click();")
+        let deleted = Date().addingTimeInterval(5)
+        while Date() < deleted {
+            if controller.shares.inbox.isEmpty,
+               try await web.evaluateJavaScript("""
+                   Array.from(document.querySelectorAll('button'))
+                       .some(button => button.textContent.includes('选择内容') && !button.disabled)
+                   """) as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(controller.shares.inbox.isEmpty, "The card's close button must dismiss native content")
+        let canSelect = try await web.evaluateJavaScript("""
+            Array.from(document.querySelectorAll('button'))
+                .some(button => button.textContent.includes('选择内容') && !button.disabled)
+            """) as? Bool ?? false
+        XCTAssertTrue(canSelect, "Deleting content must re-enable selection")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -268,6 +300,7 @@ final class ProtocolIntegrationTests: XCTestCase {
         _ = try await controller.handle("cancel", params: ["flowId": try XCTUnwrap(controller.flow?.id)])
         XCTAssertEqual(controller.flow?.phase, "canceled")
         try await finish(controller)
+        _ = try await controller.handle("dismiss", params: ["id": try XCTUnwrap(controller.shares.inbox.first?.id)])
         _ = try await control("/features/supported")
         try controller.accept([text("after-cancel")])
         try await send(controller, endpoint: endpoint)

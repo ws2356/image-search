@@ -87,17 +87,59 @@ final class ModelAndStagingTests: XCTestCase {
     }
 
     @MainActor
-    func testTooManyFilesDoesNotReplacePendingContent() throws {
+    func testSecondItemIsRejectedUntilPendingContentIsDismissed() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ShareStore(root: root)
-        try store.accept([InstantSharePayloadEnvelope(payloadType: .text, textContent: "keep",
-            fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)])
-        let files = (0..<11).map {
+        let first = InstantSharePayloadEnvelope(payloadType: .text, textContent: "keep",
+            fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)
+        let second = InstantSharePayloadEnvelope(payloadType: .text, textContent: "next",
+            fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)
+        try store.accept([first])
+        XCTAssertThrowsError(try store.accept([second]))
+        XCTAssertEqual(store.inbox.map(\.text), ["keep"])
+        XCTAssertFalse(try store.accept([]))
+        store.dismiss(try XCTUnwrap(store.inbox.first?.id))
+        try store.accept([second])
+        XCTAssertEqual(store.inbox.map(\.text), ["next"])
+    }
+
+    @MainActor
+    func testMultipleFilesOrTextsAreRejectedWithoutStaging() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try ShareStore(root: root)
+        let files = (0..<2).map {
             InstantSharePayloadEnvelope(payloadType: .file, textContent: nil,
                 fileURL: root.appendingPathComponent("\($0).bin"), filename: nil, contentType: nil, fileSizeBytes: nil)
         }
-        XCTAssertThrowsError(try store.accept(files))
+        XCTAssertThrowsError(try store.accept(files)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("每次只能分享一项"))
+        }
+        let text = InstantSharePayloadEnvelope(payloadType: .text, textContent: "text",
+            fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)
+        XCTAssertThrowsError(try store.accept([text, text]))
+        XCTAssertTrue(store.inbox.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    @MainActor
+    func testRejectedSecondFileReleasesExtractedTemporaryBytes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let extracted = FileManager.default.temporaryDirectory.appendingPathComponent("snapget-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: extracted)
+        }
+        let store = try ShareStore(root: root)
+        try store.accept([InstantSharePayloadEnvelope(payloadType: .text, textContent: "keep",
+            fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)])
+        try FileManager.default.createDirectory(at: extracted, withIntermediateDirectories: true)
+        let source = extracted.appendingPathComponent("rejected.bin")
+        try Data([1, 2, 3]).write(to: source)
+        XCTAssertThrowsError(try store.accept([InstantSharePayloadEnvelope(payloadType: .file, textContent: nil,
+            fileURL: source, filename: nil, contentType: nil, fileSizeBytes: nil)]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: extracted.path))
         XCTAssertEqual(store.inbox.map(\.text), ["keep"])
     }
 
