@@ -23,6 +23,18 @@ pnpm build
 pnpm test:device emulator-5554
 ```
 
+## 版本递增
+
+在本目录运行脚本，默认同时递增 Android 和 iOS；每个平台各自读取当前语义版本，并将自己的构建号加 1：
+
+```bash
+python3 scripts/bump-version.py --patch
+python3 scripts/bump-version.py --minor --platform ios
+python3 scripts/bump-version.py --major --platform android --no-commit
+```
+
+`--major`、`--minor`、`--patch` 必须选择一个。脚本会更新 Android manifest，以及 iOS Xcode 工程和工程生成器；默认创建只包含版本文件的 Git commit。传入 `--no-commit` 或设置 `NO_COMMIT=1` 可跳过提交。
+
 `dev` 只验证浏览器界面，不模拟原生功能成功。`build` 先构建 `apps/ui`，将页面与官方 WebView SDK 内置到 `apps/mobile/src/hybrid/html`，然后编译 App 资源；不会生成 APK / IPA。`hybrid/html` 是生成目录，不提交。
 
 uni-app 编译依赖统一固定为 `3.0.0-alpha-5030820261124002`，Vue 3.4.21、Vite 5.2.8；不能只单独升级某个 DCloud 包。
