@@ -70,11 +70,13 @@ describe("application snapshot ownership", () => {
     expect(controller.state.selectedPayloadId).toBe("");
     const pending = controller.selectContent("photos");
     expect(sent[1].method).toBe("selectContent");
+    expect(controller.state.preparingContent).toBe(true);
     window.SnapGetReceive!({ version: 1, id: sent[1].id, ok: true, result: {
       ...empty(3), inbox: [{ id: "replacement", type: "text", text: "new", ignored: 0 }],
     } });
     await pending;
     expect(controller.state.selectedPayloadId).toBe("replacement");
+    expect(controller.state.preparingContent).toBe(false);
     controller.dispose();
   });
 
@@ -84,10 +86,24 @@ describe("application snapshot ownership", () => {
     await controller.selectContent("files");
     expect(sent).toHaveLength(1);
     expect(sent[0].params).toEqual({ source: "photos" });
+    expect(controller.state.preparingContent).toBe(true);
     window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: empty(1) });
     await pending;
     expect(controller.state.snapshot.inbox).toEqual([]);
     expect(controller.state.busy).toBe(false);
+    expect(controller.state.preparingContent).toBe(false);
+    controller.dispose();
+  });
+
+  it("clears content preparation when the native loader fails", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const pending = controller.selectContent("photos");
+    window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: false, error: {
+      code: "NATIVE_ERROR", message: "Could not load the video.",
+    } });
+    await pending;
+    expect(controller.state.preparingContent).toBe(false);
+    expect(controller.state.error).toContain("Could not load the video.");
     controller.dispose();
   });
 

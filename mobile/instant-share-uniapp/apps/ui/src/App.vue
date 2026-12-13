@@ -204,7 +204,11 @@ onUnmounted(() => {
       </section>
       <section class="card" aria-label="Send to Computer">
         <div class="send-heading"><h2>Send to Computer</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy || !!payload" @click="sourcePickerOpen = true">Choose Content</VanButton></div>
-        <p v-if="!payload" class="muted">Choose a photo, video, or file, or paste from the clipboard. You can also share to SnapGet from another app.</p>
+        <div v-if="state.preparingContent && !payload" class="content-loading" role="status">
+          <VanLoading size="20" aria-hidden="true" />
+          <span>Preparing content…</span>
+        </div>
+        <p v-else-if="!payload" class="muted">Choose a photo, video, or file, or paste from the clipboard. You can also share to SnapGet from another app.</p>
         <p v-else class="muted">You can send one item at a time. Tap × to choose something else.</p>
         <article v-if="payload" class="outbound">
           <div class="outbound-heading">

@@ -15,6 +15,7 @@ export class ApplicationController {
     discoveryError: "",
     searching: false,
     busy: false,
+    preparingContent: false,
     selectedPayloadId: "",
     snapshot: {
       revision: 0, hasSucceeded: false, peers: [], devices: [], inbox: [], links: [], entryError: "",
@@ -78,7 +79,12 @@ export class ApplicationController {
   /** System pickers and explicit clipboard reads fill the same native inbox as incoming shares. */
   async selectContent(source: "photos" | "files" | "clipboard"): Promise<void> {
     if (this.state.busy || this.state.snapshot.inbox.length) return;
-    await this.action("selectContent", { source });
+    this.state.preparingContent = true;
+    try {
+      await this.action("selectContent", { source });
+    } finally {
+      this.state.preparingContent = false;
+    }
   }
 
   /** Allow Android Back to return from settings or dismiss an open dialog before leaving the app. */
