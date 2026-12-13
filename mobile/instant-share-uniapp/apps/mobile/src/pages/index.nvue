@@ -14,9 +14,10 @@ import { BRIDGE_VERSION, parseBridgeRequest } from "@snapget/core";
 
 export default {
   data() {
-    return { scanning: false, native: null, latest: null, overlayOpen: false };
+    return { scanning: false, native: null, latest: null, overlayOpen: false, splashTimeout: null };
   },
   onLoad() {
+    this.splashTimeout = setTimeout(this.closeSplash, 5000);
     this.native = uni.requireNativePlugin("SnapGet-Native");
     if (this.native) {
       this.native.subscribe((event) => {
@@ -38,6 +39,7 @@ export default {
     if (this.native) this.native.request({ method: "stopDiscovery", params: {} }, () => {});
   },
   onUnload() {
+    this.closeSplash();
     if (this.native) this.native.unsubscribe();
   },
   onBackPress() {
@@ -46,6 +48,12 @@ export default {
     return true;
   },
   methods: {
+    closeSplash() {
+      if (this.splashTimeout === null) return;
+      clearTimeout(this.splashTimeout);
+      this.splashTimeout = null;
+      plus.navigator.closeSplashscreen();
+    },
     onMessage(event) {
       const messages = event.detail?.data;
       for (const message of Array.isArray(messages) ? messages : [messages]) {
@@ -54,6 +62,9 @@ export default {
           request = parseBridgeRequest(message);
         } catch {
           continue;
+        }
+        if (request.method === "snapshot" || (request.method === "status" && !this.native)) {
+          this.closeSplash();
         }
         if (request.method === "setOverlayOpen") {
           this.overlayOpen = request.params.open === true;

@@ -13,6 +13,10 @@
     "usingComponents": true,
     "nvueCompiler": "uni-app",
     "renderer": "auto",
+    "splashscreen": {
+      "autoclose": false,
+      "waiting": false
+    },
     "modules": {
       "Barcode": {}
     },

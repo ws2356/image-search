@@ -72,7 +72,7 @@ shared_info = {
 }
 plist("App/Info.plist", {
     **shared_info, "CFBundlePackageType": "APPL", "LSRequiresIPhoneOS": True,
-    "UILaunchScreen": {},
+    "UILaunchStoryboardName": "LaunchScreen",
     "UIApplicationSceneManifest": {
         "UIApplicationSupportsMultipleScenes": False,
     },
@@ -124,6 +124,8 @@ file_refs = {
 }
 web = add("WebUI", "PBXFileReference", lastKnownFileType="folder", path="WebUI", sourceTree="<group>")
 assets = add("Assets", "PBXFileReference", lastKnownFileType="folder.assetcatalog", path="App/Assets.xcassets", sourceTree="<group>")
+launch_screen = add("LaunchScreen", "PBXFileReference", lastKnownFileType="file.storyboard",
+                    path="App/LaunchScreen.storyboard", sourceTree="<group>")
 products = []
 targets = []
 
@@ -179,7 +181,7 @@ for name, kind, sources, source_folder, suffix in [
         runOnlyForDeploymentPostprocessing=0)
     resource_phase = add(name + " resources", "PBXResourcesBuildPhase", buildActionMask=2147483647,
         files=[] if suffix == "xctest" else [add(name + " resource " + ref, "PBXBuildFile", fileRef=ref)
-            for ref in ([web, assets] if suffix == "app" else [web])], runOnlyForDeploymentPostprocessing=0)
+            for ref in ([web, assets, launch_screen] if suffix == "app" else [web])], runOnlyForDeploymentPostprocessing=0)
     phases = [source_phase, framework_phase, resource_phase]
     dependencies = []
     if suffix == "app":
@@ -223,7 +225,7 @@ for name, kind, sources, source_folder, suffix in [
 
 products_group = add("Products", "PBXGroup", children=products, name="Products", sourceTree="<group>")
 main_group = add("main group", "PBXGroup",
-    children=list(file_refs.values()) + list(config_files.values()) + [web, assets, products_group], sourceTree="<group>")
+    children=list(file_refs.values()) + list(config_files.values()) + [web, assets, launch_screen, products_group], sourceTree="<group>")
 add("project", "PBXProject", attributes={"BuildIndependentTargetsInParallel": "YES", "LastUpgradeCheck": "2720"},
     buildConfigurationList=configurations("Project", {
         "SDKROOT": "iphoneos", "IPHONEOS_DEPLOYMENT_TARGET": "15.0", "SWIFT_VERSION": "5.0",
