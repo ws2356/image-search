@@ -14,7 +14,7 @@ defineEmits<{ back: []; forget: [deviceId: string] }>();
 <template>
   <section aria-label="Settings">
     <header class="settings-heading">
-      <VanButton plain icon="arrow-left" @click="$emit('back')">Back</VanButton>
+      <VanButton class="settings-back-button" icon="arrow-left" @click="$emit('back')">Back</VanButton>
       <h1>Settings</h1>
     </header>
     <section class="card" aria-label="Trusted Computers">
