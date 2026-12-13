@@ -58,7 +58,7 @@ public final class SnapGetModule extends UniModule {
                 JsonObject status = new JsonObject();
                 status.addProperty("available", true);
                 status.addProperty("platform", "android");
-                status.addProperty("message", "Android 原生能力已连接。");
+                status.addProperty("message", "Android sharing is connected.");
                 success(callback, status);
             } else if ("selectContent".equals(method)) {
                 Activity activity = (Activity) mUniSDKInstance.getContext();
@@ -83,14 +83,14 @@ public final class SnapGetModule extends UniModule {
     }
 
     private void selectContent(Activity activity, String source, UniJSCallback callback) {
-        if (pickerCallback != null) throw new IllegalStateException("请先完成当前内容选择。");
+        if (pickerCallback != null) throw new IllegalStateException("Finish choosing the current item first.");
         if (!controller.shares.snapshot().getAsJsonArray("inbox").isEmpty()) {
-            throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
+            throw new IllegalStateException("Remove the pending item before choosing another.");
         }
         if ("clipboard".equals(source)) {
             ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) throw new IllegalArgumentException("剪贴板为空，请先复制内容。");
+            if (clip == null || clip.getItemCount() == 0) throw new IllegalArgumentException("The clipboard is empty. Copy something first.");
             Intent input = new Intent(Intent.ACTION_SEND);
             input.setClipData(clip);
             CharSequence text = clip.getItemAt(0).getText();
@@ -98,13 +98,17 @@ public final class SnapGetModule extends UniModule {
             controller.accept(input, result -> success(callback, result), exception -> callback.invoke(error(exception)));
             return;
         }
-        if (!"photos".equals(source) && !"files".equals(source)) throw new IllegalArgumentException("未知内容来源。");
+        boolean fromAlbum = "photos".equals(source);
+        if (!fromAlbum && !"files".equals(source)) throw new IllegalArgumentException("Unknown content source.");
         Intent picker;
-        if ("photos".equals(source) && Build.VERSION.SDK_INT >= 33) {
-            picker = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+        if (fromAlbum && Build.VERSION.SDK_INT >= 33) {
+            picker = new Intent(MediaStore.ACTION_PICK_IMAGES);
         } else {
             picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("photos".equals(source) ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+                .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+            if (fromAlbum) {
+                picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+            }
         }
         activity.startActivityForResult(picker, CONTENT_REQUEST);
         pickerCallback = callback;
@@ -127,7 +131,7 @@ public final class SnapGetModule extends UniModule {
     @Override
     public void onActivityDestroy() {
         if (pickerCallback != null) {
-            pickerCallback.invoke(error(new IllegalStateException("内容选择已结束，请重试。")));
+            pickerCallback.invoke(error(new IllegalStateException("The picker closed. Try again.")));
             pickerCallback = null;
         }
         releaseSubscription();
@@ -138,7 +142,7 @@ public final class SnapGetModule extends UniModule {
         if ("openLink".equals(method)) {
             Uri uri = Uri.parse(SessionController.required(params, "url"));
             if (!("https".equals(uri.getScheme()) || "http".equals(uri.getScheme())) || uri.getHost() == null ||
-                uri.getUserInfo() != null) throw new IllegalArgumentException("仅支持 HTTP 或 HTTPS 链接。");
+                uri.getUserInfo() != null) throw new IllegalArgumentException("Only HTTP and HTTPS links can be opened.");
             activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
             return new JsonObject();
         }
@@ -147,13 +151,13 @@ public final class SnapGetModule extends UniModule {
         String content = SessionController.text(item, "content", "");
         String mime = SessionController.text(item, "content_type", "application/octet-stream");
         if ("copyItem".equals(method)) {
-            if ("file".equals(type)) throw new IllegalArgumentException("文件请使用系统分享。");
+            if ("file".equals(type)) throw new IllegalArgumentException("Use the system share sheet for files.");
             ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip("html".equals(type) ? ClipData.newHtmlText("SnapGet",
                 Html.fromHtml(content, Html.FROM_HTML_MODE_LEGACY).toString(), content) : ClipData.newPlainText("SnapGet", content));
         } else if ("previewItem".equals(method)) {
             if (!"file".equals(type) || !mime.matches("image/(png|jpeg|gif|webp|bmp)")) {
-                throw new IllegalArgumentException("此类型不能在应用内预览。");
+                throw new IllegalArgumentException("This type cannot be previewed in SnapGet.");
             }
             JsonObject result = new JsonObject();
             result.addProperty("url", FileProvider.getUriForFile(activity, activity.getPackageName() + ".files",
@@ -165,7 +169,7 @@ public final class SnapGetModule extends UniModule {
             Intent send = new Intent(Intent.ACTION_SEND).setType("html".equals(type) ? "text/html" : "text/plain");
             send.putExtra(Intent.EXTRA_TEXT, "html".equals(type) ? Html.fromHtml(content, Html.FROM_HTML_MODE_LEGACY).toString() : content);
             if ("html".equals(type)) send.putExtra(Intent.EXTRA_HTML_TEXT, content);
-            activity.startActivity(Intent.createChooser(send, "分享此项"));
+            activity.startActivity(Intent.createChooser(send, "Share Item"));
         }
         return new JsonObject();
     }
@@ -191,7 +195,7 @@ public final class SnapGetModule extends UniModule {
         response.put("ok", false);
         JSONObject error = new JSONObject();
         error.put("code", exception instanceof ProtocolException ? ((ProtocolException) exception).errorCode : "NATIVE_ERROR");
-        error.put("message", exception.getMessage() == null ? "原生操作失败。" : exception.getMessage());
+        error.put("message", exception.getMessage() == null ? "The native request failed." : exception.getMessage());
         response.put("error", error);
         return response;
     }

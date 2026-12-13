@@ -31,7 +31,7 @@ public final class DiscoveryService implements AutoCloseable {
     private final NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
         public void onDiscoveryStarted(String type) { publish(""); }
         public void onDiscoveryStopped(String type) {}
-        public void onStartDiscoveryFailed(String type, int code) { publish("局域网搜索失败：" + code); }
+        public void onStartDiscoveryFailed(String type, int code) { publish("Could not search the local network (error " + code + ")."); }
         public void onStopDiscoveryFailed(String type, int code) {}
         public void onServiceFound(NsdServiceInfo service) {
             synchronized (DiscoveryService.this) {

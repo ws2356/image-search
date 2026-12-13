@@ -24,7 +24,7 @@ final class ModelAndStagingTests: XCTestCase {
 
     func testBridgeEndpointSuppliesOptionalDisplayDefaults() throws {
         let endpoint = try decode(Endpoint.self, from: ["hosts": ["127.0.0.1"], "httpPort": 8000, "tlsPort": 8443])
-        XCTAssertEqual(endpoint.name, "电脑")
+        XCTAssertEqual(endpoint.name, "Computer")
         try endpoint.validate()
     }
 
@@ -114,7 +114,7 @@ final class ModelAndStagingTests: XCTestCase {
                 fileURL: root.appendingPathComponent("\($0).bin"), filename: nil, contentType: nil, fileSizeBytes: nil)
         }
         XCTAssertThrowsError(try store.accept(files)) { error in
-            XCTAssertTrue(error.localizedDescription.contains("每次只能分享一项"))
+            XCTAssertTrue(error.localizedDescription.contains("You can share one item at a time"))
         }
         let text = InstantSharePayloadEnvelope(payloadType: .text, textContent: "text",
             fileURL: nil, filename: nil, contentType: nil, fileSizeBytes: nil)

@@ -139,7 +139,7 @@ export function receiveSummary(items: ReceivedItem[]): { completed: number; tota
 export function safeExternalLink(value: string): string {
   const url = new URL(value);
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
-    throw new Error("仅支持打开 HTTP 或 HTTPS 链接。");
+    throw new Error("Only HTTP and HTTPS links can be opened.");
   }
   return url.href;
 }

@@ -58,7 +58,7 @@ public final class ShareStore {
                 if (uri != null && "https".equals(uri.getScheme()) &&
                     "dl.boldman.net".equals(uri.getHost()) && "/share".equals(uri.getPath())) {
                     synchronized (this) {
-                        if (pendingLinks.size() >= 10) throw new IllegalStateException("待领取链接过多，请先处理现有分享。");
+                        if (pendingLinks.size() >= 10) throw new IllegalStateException("Too many pending share links. Clear the existing links first.");
                         pendingLinks.add(uri.toString());
                     }
                 }
@@ -67,7 +67,7 @@ public final class ShareStore {
             if (!Intent.ACTION_SEND.equals(intent.getAction()) &&
                 !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return false;
             synchronized (this) {
-                if (!inbox.isEmpty()) throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
+                if (!inbox.isEmpty()) throw new IllegalStateException("Remove the pending item before choosing another.");
             }
             List<Uri> uris = new ArrayList<>();
             if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
@@ -84,10 +84,10 @@ public final class ShareStore {
                 }
             }
             if (intent.getData() != null && !uris.contains(intent.getData())) uris.add(intent.getData());
-            if (uris.size() > 1) throw new IllegalArgumentException("每次只能分享一项内容，请重新选择。");
+            if (uris.size() > 1) throw new IllegalArgumentException("You can share one item at a time. Choose a single item.");
             CharSequence sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             String text = sharedText == null ? "" : sharedText.toString();
-            if (text.length() > 1024 * 1024) throw new IllegalArgumentException("分享文本过大。");
+            if (text.length() > 1024 * 1024) throw new IllegalArgumentException("The text is too large to share.");
             JsonObject payload = new JsonObject();
             payload.addProperty("id", UUID.randomUUID().toString());
             JsonArray files = new JsonArray();
@@ -114,11 +114,11 @@ public final class ShareStore {
                 payload.addProperty("type", allImages ? "image" : "file");
                 payload.add(allImages ? "images" : "files", files);
                 if (!text.trim().isEmpty()) ignored++;
-                if (files.isEmpty()) throw new IllegalArgumentException("没有可发送的内容，请选择照片、文件或复制文本后重试。");
+                if (files.isEmpty()) throw new IllegalArgumentException("No content to share. Choose a photo, video, or file, or copy text first.");
             }
             payload.addProperty("ignored", ignored);
             synchronized (this) {
-                if (!inbox.isEmpty()) throw new IllegalStateException("请先删除当前待发送内容，再选择其他内容。");
+                if (!inbox.isEmpty()) throw new IllegalStateException("Remove the pending item before choosing another.");
                 inbox.put(payload.get("id").getAsString(), payload);
                 entryError = "";
             }
@@ -126,7 +126,7 @@ public final class ShareStore {
         } catch (Exception exception) {
             stagedHandles.forEach(this::remove);
             synchronized (this) {
-                entryError = exception.getMessage() == null ? "无法读取系统分享，请重新分享并授予读取权限。" : exception.getMessage();
+                entryError = exception.getMessage() == null ? "Could not read the shared item. Share it again and allow read access." : exception.getMessage();
             }
             return false;
         }
@@ -146,7 +146,7 @@ public final class ShareStore {
 
     public synchronized JsonObject payload(String id) {
         JsonObject payload = inbox.get(id);
-        if (payload == null) throw new IllegalArgumentException("系统分享已失效，请重新分享。");
+        if (payload == null) throw new IllegalArgumentException("The shared item is no longer available. Share it again.");
         return payload.deepCopy();
     }
 
@@ -180,7 +180,7 @@ public final class ShareStore {
 
     public synchronized File file(String handle) {
         File file = handles.get(handle);
-        if (file == null) throw new IllegalArgumentException("文件句柄已失效。");
+        if (file == null) throw new IllegalArgumentException("The file is no longer available.");
         return file;
     }
 
@@ -205,7 +205,7 @@ public final class ShareStore {
         send.putExtra(Intent.EXTRA_STREAM, uri);
         send.setClipData(ClipData.newUri(context.getContentResolver(), "SnapGet", uri));
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        activity.startActivity(Intent.createChooser(send, "分享文件"));
+        activity.startActivity(Intent.createChooser(send, "Share File"));
     }
 
     private JsonObject stage(Uri uri, String name, String mime) throws Exception {
@@ -214,12 +214,12 @@ public final class ShareStore {
         boolean success = false;
         try (InputStream input = context.getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(destination)) {
-            if (input == null) throw new IllegalStateException("读取分享文件失败。");
+            if (input == null) throw new IllegalStateException("Could not read the shared file.");
             byte[] buffer = new byte[64 * 1024];
             int count;
             while ((count = input.read(buffer)) != -1) {
                 if (directory.getUsableSpace() < count + 16L * 1024 * 1024) {
-                    throw new IllegalStateException("存储空间不足。");
+                    throw new IllegalStateException("Not enough storage space.");
                 }
                 output.write(buffer, 0, count);
             }

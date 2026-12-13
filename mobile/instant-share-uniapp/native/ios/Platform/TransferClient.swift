@@ -149,17 +149,17 @@ final class TransferClient {
     }
 
     func requestPIN() async throws {
-        guard let trust else { throw NativeFailure(message: "请重新开始配对。") }
+        guard let trust else { throw NativeFailure(message: "Start pairing again.") }
         try await trust.apply(hosts: endpoint.hosts, port: endpoint.httpPort,
             sessionID: sessionID, correlationID: correlationID)
     }
 
     func confirm(_ secret: String) async throws -> String {
-        guard let trust else { throw NativeFailure(message: "请重新开始配对。") }
+        guard let trust else { throw NativeFailure(message: "Start pairing again.") }
         guard let pem = try await trust.confirm(hosts: endpoint.hosts, port: endpoint.httpPort,
             sessionID: sessionID, correlationID: correlationID, pinCode: secret,
             deviceCertificatePEM: identity.selfCertificatePEM()) else {
-            throw NativeFailure(message: "电脑未返回配对证书。")
+            throw NativeFailure(message: "The computer did not return a pairing certificate.")
         }
         return pem
     }
@@ -182,7 +182,7 @@ final class TransferClient {
                 lastError = error
             }
         }
-        throw lastError ?? NativeFailure(message: "无法连接已配对的电脑。")
+        throw lastError ?? NativeFailure(message: "Could not connect to the paired computer.")
     }
 
     func sendText(_ text: String) async throws {
@@ -227,17 +227,17 @@ final class TransferClient {
         try check(response, data: Data())
         let size = Int64(try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         if item.type == "file", item.size_bytes > 0, size != item.size_bytes {
-            throw NativeFailure(message: "接收文件大小与电脑清单不一致。")
+            throw NativeFailure(message: "The received file size does not match the expected size.")
         }
         if item.type != "file", try Data(contentsOf: temporary) != Data((item.content ?? "").utf8) {
-            throw NativeFailure(message: "领取内容与清单不一致。")
+            throw NativeFailure(message: "The received content does not match the expected content.")
         }
         try FileManager.default.moveItem(at: temporary, to: destination)
         return size
     }
 
     private func signedRequest(path: String) async throws -> URLRequest {
-        guard let host else { throw NativeFailure(message: "尚未连接电脑。") }
+        guard let host else { throw NativeFailure(message: "Connect to a computer first.") }
         var request = URLRequest(url: try url(host: host, tls: true, path: path))
         request.httpMethod = "POST"
         request.setValue(sessionID, forHTTPHeaderField: "X-Session-Id")
@@ -250,7 +250,7 @@ final class TransferClient {
     }
 
     private func transport() throws -> PinnedTransport {
-        guard let tls else { throw NativeFailure(message: "尚未建立安全连接。") }
+        guard let tls else { throw NativeFailure(message: "A secure connection has not been established.") }
         return tls
     }
 
@@ -260,7 +260,7 @@ final class TransferClient {
         components.host = host.contains(":") ? "[\(host)]" : host
         components.port = tls ? endpoint.tlsPort : endpoint.httpPort
         components.path = (api ? "/api/instant-share/v1" : "") + (path.isEmpty && !api ? "/" : path)
-        guard let url = components.url else { throw NativeFailure(message: "电脑地址无效。") }
+        guard let url = components.url else { throw NativeFailure(message: "Invalid computer address.") }
         return url
     }
 
@@ -269,8 +269,20 @@ final class TransferClient {
         guard status == 200 else {
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let code = json?["error_code"] as? String ?? (status == 403 ? "TRUSTED_KEY_NOT_FOUND" : "HTTP_\(status)")
-            throw NativeFailure(code: code, message: json?["message"] as? String ??
-                ([404, 410].contains(status) ? "分享已过期、已领取或被电脑取消，请重新生成。" : "电脑返回错误（\(status)）。"))
+            let message: String
+            switch (code, status) {
+            case ("PIN_MISMATCH_OR_REJECTED", _):
+                message = "Incorrect PIN. Check the PIN or share link on your computer."
+            case ("TRUSTED_KEY_NOT_FOUND", _), ("TRUST_REQUIRED", _):
+                message = "The computer could not verify this device. Pair again and try again."
+            case ("RECEIVER_BUSY_MAX_SESSIONS", _):
+                message = "The computer is busy. Try again shortly."
+            case ("SESSION_NOT_FOUND", _), (_, 404), (_, 410):
+                message = "The share expired or its content is unavailable. Create a new share on your computer."
+            default:
+                message = "The computer returned an error (HTTP \(status), \(code))."
+            }
+            throw NativeFailure(code: code, message: message)
         }
     }
 
@@ -278,15 +290,15 @@ final class TransferClient {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let accepted = json["accepted"] as? NSNumber,
               CFGetTypeID(accepted) == CFBooleanGetTypeID(), accepted.boolValue else {
-            throw NativeFailure(message: "电脑未确认接收成功，请核对电脑结果。")
+            throw NativeFailure(message: "The computer did not confirm receipt. Check whether it received the item.")
         }
     }
 
     private func unsupported() -> NativeFailure {
-        NativeFailure(code: "PC_FEATURE_UNSUPPORTED", message: "\(endpoint.name)：这台电脑的 SnapGet 暂不支持接收普通文件，请更新电脑端软件后重试。")
+        NativeFailure(code: "PC_FEATURE_UNSUPPORTED", message: "\(endpoint.name) can’t receive this file type. Update SnapGet on the computer and try again.")
     }
 
     private func queryFailed() -> NativeFailure {
-        NativeFailure(code: "PC_FEATURE_QUERY_FAILED", message: "\(endpoint.name)：无法确认电脑是否支持此功能，请检查连接后重试。")
+        NativeFailure(code: "PC_FEATURE_QUERY_FAILED", message: "Could not check compatibility with \(endpoint.name). Check the connection and try again.")
     }
 }

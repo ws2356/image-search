@@ -144,7 +144,7 @@ public final class PlatformInstrumentation extends Instrumentation {
         check(!store.accept(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many)),
             "Multiple images must be rejected");
         check(store.snapshot().getAsJsonArray("inbox").isEmpty() &&
-            store.snapshot().get("entryError").getAsString().contains("每次只能分享一项"),
+            store.snapshot().get("entryError").getAsString().contains("You can share one item at a time"),
             "Rejected batches must explain the single-item limit");
         store.accept(new Intent(Intent.ACTION_SEND).setType("video/mp4"));
         check(!store.snapshot().get("entryError").getAsString().isEmpty(), "Unsupported input must be visible");

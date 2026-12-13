@@ -38,7 +38,7 @@ final class ShareStore {
 
     func file(_ handle: String) throws -> URL {
         guard let url = files[handle], FileManager.default.fileExists(atPath: url.path) else {
-            throw NativeFailure(message: "临时文件已失效，请重新选择。")
+            throw NativeFailure(message: "The temporary file is no longer available. Choose it again.")
         }
         return url
     }
@@ -60,11 +60,11 @@ final class ShareStore {
         guard !envelopes.isEmpty else { return false }
         defer { InstantSharePayloadExtractor.removeTemporaryFiles(envelopes.compactMap(\.fileURL)) }
         guard inbox.isEmpty else {
-            throw NativeFailure(message: "请先删除当前待发送内容，再选择其他内容。")
+            throw NativeFailure(message: "Remove the pending item before choosing another.")
         }
         let attachments = envelopes.filter { $0.fileURL != nil }
         guard (attachments.isEmpty ? envelopes.count : attachments.count) == 1 else {
-            throw NativeFailure(message: "每次只能分享一项内容，请重新选择。")
+            throw NativeFailure(message: "You can share one item at a time. Choose a single item.")
         }
         var staged: [OutboundFile] = []
         do {
@@ -76,7 +76,7 @@ final class ShareStore {
                         let scoped = source.startAccessingSecurityScopedResource()
                         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
                         guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                            throw NativeFailure(message: "请选择普通文件，暂不支持文件夹。")
+                            throw NativeFailure(message: "Choose a file to share. Folders are unsupported.")
                         }
                         try FileManager.default.copyItem(at: source, to: destination)
                         let size = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -101,7 +101,7 @@ final class ShareStore {
                     ignored: envelopes.count - attachments.count))
             } else {
                 let text = envelopes.compactMap(\.textContent).joined(separator: "\n")
-                guard !text.isEmpty else { throw NativeFailure(message: "未找到可分享的内容。") }
+                guard !text.isEmpty else { throw NativeFailure(message: "No content to share.") }
                 let isLink = envelopes.count == 1 && envelopes[0].payloadType == .link
                 inbox.append(OutboundPayload(id: UUID().uuidString, type: isLink ? "link" : "text", text: text))
             }
@@ -114,7 +114,7 @@ final class ShareStore {
     }
 
     func preview(_ handle: String) throws -> String {
-        guard let result = thumbnail(try file(handle)) else { throw NativeFailure(message: "无法预览此图片。") }
+        guard let result = thumbnail(try file(handle)) else { throw NativeFailure(message: "Could not preview this image.") }
         return result
     }
 

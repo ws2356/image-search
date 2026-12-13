@@ -85,7 +85,7 @@ async function connect() {
     if (message.error) request.reject(new Error(message.error.message));
     else request.resolve(message.result);
   };
-  await until(async () => (await evaluate("document.querySelector('main') && !document.body.innerText.includes('请在 SnapGet Android App')")), "connected DOM bridge");
+  await until(async () => (await evaluate("document.querySelector('main') && !document.body.innerText.includes('Connect to App')")), "connected DOM bridge");
 }
 
 async function appForeground() {
@@ -160,10 +160,10 @@ async function record(name) {
   console.log(`PASS ${name}`);
 }
 async function finish() {
-  if ((await body()).includes("完成并返回")) await click("完成并返回");
+  if ((await body()).includes("Done")) await click("Done");
   await until(async () => {
     const text = await body();
-    return text.includes("发送到电脑") && !text.includes("完成并返回");
+    return text.includes("Send to Computer") && !text.includes("Done");
   }, "return home");
 }
 async function closeChooser() {
@@ -189,14 +189,14 @@ async function cameraChecks() {
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
   if (!release) await connect();
-  await until(async () => (await body()).includes("扫描二维码"), "camera test home", 45_000);
-  await click("扫描二维码");
+  await until(async () => (await body()).includes("Scan QR Code"), "camera test home", 45_000);
+  await click("Scan QR Code");
   const denied = await until(() => nodes(hierarchy()).find(node =>
     node["resource-id"].endsWith(":id/permission_deny_button")), "camera permission request");
   assert.ok(tapNode(denied));
-  await until(async () => (await body()).includes("相机权限未开启"), "camera denial feedback");
+  await until(async () => (await body()).includes("Camera access is disabled"), "camera denial feedback");
   await record("camera-denied");
-  await click("扫描二维码");
+  await click("Scan QR Code");
   const allowed = await until(() => nodes(hierarchy()).find(node =>
     node["resource-id"].endsWith(":id/permission_allow_foreground_only_button")), "request camera again");
   assert.ok(tapNode(allowed));
@@ -208,12 +208,12 @@ async function cameraChecks() {
   evidence.push("camera-preview");
   console.log("PASS camera-preview");
   shell("input", "keyevent", "BACK");
-  await until(async () => (await body()).includes("二维码扫描已取消"), "scanner cancellation");
+  await until(async () => (await body()).includes("QR scan was canceled"), "scanner cancellation");
   await record("camera-canceled");
 }
 
 async function selectSource(text) {
-  await click("选择内容");
+  await click("Choose Content");
   await sourceSheetVisible();
   await click(text);
 }
@@ -222,7 +222,7 @@ async function sourceSheetVisible() {
   await until(async () => {
     if (release) {
       const visible = nodes(hierarchy());
-      return ["从相册选照片", "从文件 App 选文件", "粘贴剪贴板内容"].every(text =>
+      return ["Choose Photo or Video", "Choose File", "Paste from Clipboard"].every(text =>
         visible.some(node => node.text === text));
     }
     return evaluate(`(() => {
@@ -234,11 +234,11 @@ async function sourceSheetVisible() {
 
 async function inputReady() {
   await appForeground();
-  if (!release) await until(() => evaluate("!document.querySelector('section[aria-label=\"发送到电脑\"] button').disabled"), "input ready");
+  if (!release) await until(() => evaluate("!document.querySelector('section[aria-label=\"Send to Computer\"] button').disabled"), "input ready");
 }
 
 async function photoPreview(filename) {
-  await until(async () => (await body()).includes(filename ?? "图片"), "image preview");
+  await until(async () => (await body()).includes(filename ?? "Image"), "image preview");
   if (!release) await until(() => evaluate("[...document.querySelectorAll('.outbound-files img')].some(image => image.complete && image.naturalWidth > 0)"), "image thumbnail");
 }
 
@@ -250,11 +250,11 @@ async function systemTap(text) {
 
 async function selectComputer(name = selectedComputerName) {
   if (!release) assert.ok(await evaluate("!!document.querySelector('.outbound')"), "Content must be selected automatically");
-  await click("重新搜索电脑");
+  await click("Search Again");
   if (release) {
     await until(async () => {
       const text = await body();
-      return text.includes(`${name} ·`) && !text.includes("正在搜索局域网中的电脑");
+      return text.includes(`${name} ·`) && !text.includes("Searching for nearby computers");
     }, "settled rediscovery for selected input");
     await click(`${name} · 10.0.2.2、10.0.2.16`);
   } else {
@@ -265,8 +265,8 @@ async function selectComputer(name = selectedComputerName) {
 
 async function sendSelected() {
   await selectComputer();
-  await click("发送到选中的电脑");
-  await until(async () => (await body()).includes("分享完成"), "selected content delivered");
+  await click("Send to Selected Computer");
+  await until(async () => (await body()).includes("Share Complete"), "selected content delivered");
 }
 
 async function featureChecks(control) {
@@ -280,9 +280,9 @@ async function featureChecks(control) {
     await stage();
     const before = await featureState(mode);
     await selectComputer();
-    await click("发送到选中的电脑");
+    await click("Send to Selected Computer");
     await until(async () => (await body()).includes(["old", "old405", "unsupported"].includes(mode)
-      ? "请更新电脑端软件后重试" : "请检查连接后重试"), `feature query ${mode}`);
+      ? "Update SnapGet on the computer" : "Check the connection and try again"), `feature query ${mode}`);
     const after = await featureState();
     assert.equal(after.featureQueries, before.featureQueries + 1);
     assert.equal(after.handshakes, before.handshakes, "Blocked files must not pair");
@@ -293,7 +293,7 @@ async function featureChecks(control) {
     return after;
   }
   async function retained() {
-    await click("返回选择电脑");
+    await click("Back to Computers");
     await until(async () => (await body()).includes("host-test.pdf"), "keep file preview after blocking");
     if (!release) {
       assert.ok(await evaluate("!!document.querySelector('.outbound')"), "Retain payload selection");
@@ -301,7 +301,7 @@ async function featureChecks(control) {
     }
   }
   async function confirmFixturePin() {
-    await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "file first pairing");
+    await until(async () => (await body()).includes("Enter the four-digit PIN shown on your computer"), "file first pairing");
     const state = await featureState();
     if (release) {
       const input = nodes(hierarchy()).find(node => node["resource-id"] === "pin");
@@ -309,33 +309,33 @@ async function featureChecks(control) {
       shell("input", "text", state.pin);
       shell("input", "keyevent", "BACK");
     } else await fill("#pin", state.pin);
-    await click("确认并发送");
-    await until(async () => (await body()).includes("分享完成"), "file send after feature upgrade");
+    await click("Confirm and Send");
+    await until(async () => (await body()).includes("Share Complete"), "file send after feature upgrade");
   }
 
-  await click("设置");
+  await click("Settings");
   if (release) {
     const entries = nodes(hierarchy());
     const peer = entries.findIndex(node => node.text === "00000000-0000-4000-8000-000000000001");
-    const remove = entries.slice(peer + 1).find(node => node.text === "删除本地信任");
+    const remove = entries.slice(peer + 1).find(node => node.text === "Forget Computer");
     assert.ok(peer >= 0 && remove && tapNode(remove));
   } else await evaluate(`(() => {
     const peer = [...document.querySelectorAll('article')].find(item => item.textContent.includes('00000000-0000-4000-8000-000000000001'));
     peer.querySelector('button').click();
   })()`);
-  await click("返回");
+  await click("Back");
   await blocked("old");
   await retained();
-  await click("删除待发送内容");
+  await click("Remove Pending Item");
   await blocked("old405");
   await retained();
-  await click("删除待发送内容");
+  await click("Remove Pending Item");
   await blocked("unsupported", "-untrusted");
   await retained();
-  await click("删除待发送内容");
+  await click("Remove Pending Item");
   await blocked("error");
   const beforeRetry = await featureState("supported");
-  await click("重试");
+  await click("Retry");
   await confirmFixturePin();
   assert.equal((await featureState()).featureQueries, beforeRetry.featureQueries + 1, "Retry must query again");
   await record("feature-retry-after-upgrade");
@@ -343,8 +343,8 @@ async function featureChecks(control) {
 
   await blocked("invalid");
   const beforeTrustedRetry = await featureState("supported");
-  await click("重试");
-  await until(async () => (await body()).includes("分享完成"), "trusted file retry after query failure");
+  await click("Retry");
+  await until(async () => (await body()).includes("Share Complete"), "trusted file retry after query failure");
   const afterTrustedRetry = await featureState();
   assert.equal(afterTrustedRetry.featureQueries, beforeTrustedRetry.featureQueries + 1);
   assert.equal(afterTrustedRetry.handshakes, beforeTrustedRetry.handshakes);
@@ -358,7 +358,7 @@ async function featureChecks(control) {
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
   await selectComputer("SnapGet alternate test");
-  await click("发送到选中的电脑");
+  await click("Send to Selected Computer");
   await confirmFixturePin();
   assert.equal((await featureState()).featureQueries, switched.featureQueries + 1, "Switching computers must query anew");
   await record("feature-retained-file-switch-computer");
@@ -369,14 +369,14 @@ async function featureChecks(control) {
   await featureState("delayed");
   await selectComputer();
   const beforeCancel = await featureState();
-  await click("发送到选中的电脑");
-  await until(async () => (await body()).includes("正在确认电脑功能"), "visible feature checking phase");
-  await click("取消分享");
-  await click("确认");
-  await until(async () => (await body()).includes("分享已取消"), "cancel feature query");
+  await click("Send to Selected Computer");
+  await until(async () => (await body()).includes("Checking computer compatibility"), "visible feature checking phase");
+  await click("Cancel Share");
+  await click("Confirm");
+  await until(async () => (await body()).includes("Share Canceled"), "cancel feature query");
   await featureState("supported");
   await pause(1500);
-  assert.ok((await body()).includes("分享已取消"), "Late success must not restart a canceled send");
+  assert.ok((await body()).includes("Share Canceled"), "Late success must not restart a canceled send");
   const afterCancel = await featureState();
   assert.equal(afterCancel.handshakes, beforeCancel.handshakes);
   assert.equal(afterCancel.uploadRequests, beforeCancel.uploadRequests);
@@ -384,7 +384,7 @@ async function featureChecks(control) {
   await record("feature-canceled-late-response");
   await finish();
   await until(async () => (await body()).includes("host-test.pdf"), "canceled query retains content");
-  await click("删除待发送内容");
+  await click("Remove Pending Item");
 
   await featureState("old");
   const beforeLegacy = await featureState();
@@ -417,11 +417,11 @@ async function inputChecks(control) {
   await record("cold-file-preview-and-send");
   await finish();
 
-  await click("选择内容");
+  await click("Choose Content");
   await sourceSheetVisible();
   await record("input-source-sheet");
   shell("input", "keyevent", "BACK");
-  await until(async () => release ? !nodes(hierarchy()).some(node => node.text === "粘贴剪贴板内容")
+  await until(async () => release ? !nodes(hierarchy()).some(node => node.text === "Paste from Clipboard")
     : evaluate("!document.querySelector('.van-action-sheet') || getComputedStyle(document.querySelector('.van-action-sheet')).display === 'none'"), "Back dismisses source sheet");
   await appForeground();
   await record("input-source-sheet-back");
@@ -429,20 +429,20 @@ async function inputChecks(control) {
   shell("am", "start", "-n", fixtureComponent, "--es", "clipboard", "");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
-  await selectSource("粘贴剪贴板内容");
-  await until(async () => (await body()).includes("没有可发送的内容"), "empty clipboard feedback");
+  await selectSource("Paste from Clipboard");
+  await until(async () => /The clipboard is empty|No content to share/.test(await body()), "empty clipboard feedback");
   await record("clipboard-empty");
-  await click("知道了");
+  await click("OK");
   for (const text of ["SnapGet clipboard 中文", "https://example.com/clipboard"]) {
     shell("am", "start", "-n", fixtureComponent, "--es", "clipboard", text);
     shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
     await appForeground();
-    await selectSource("粘贴剪贴板内容");
+    await selectSource("Paste from Clipboard");
     await until(async () => (await body()).includes(text), "clipboard preview");
     if (!release) assert.ok(await evaluate("!!document.querySelector('.outbound')"));
     if (text.startsWith("https:")) {
       await record("clipboard-link-as-text");
-      await click("删除待发送内容");
+      await click("Remove Pending Item");
     } else {
       await sendSelected();
       assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes(text));
@@ -453,35 +453,35 @@ async function inputChecks(control) {
   shell("am", "start", "-n", fixtureComponent, "--ez", "clipboardImage", "true");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
-  await selectSource("粘贴剪贴板内容");
+  await selectSource("Paste from Clipboard");
   await photoPreview("host-test.png");
   await record("clipboard-image-preview");
-  await click("删除待发送内容");
+  await click("Remove Pending Item");
 
   shell("am", "start", "-n", fixtureComponent, "--ez", "seedPicker", "true");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
-  await selectSource("从文件 App 选文件");
+  await selectSource("Choose File");
   await until(() => hierarchy().includes("com.google.android.documentsui"), "system document picker");
   shell("input", "keyevent", "BACK");
   await inputReady();
   if (!release) assert.equal(await evaluate("document.querySelectorAll('.outbound').length"), 0);
   await record("file-picker-canceled");
-  await selectSource("从文件 App 选文件");
+  await selectSource("Choose File");
   await systemTap("snapget-picker-file.txt");
   await appForeground();
   await until(async () => (await body()).includes("SnapGet file picker 中文"), "document preview after picking");
   await record("file-picker-preview");
   const before = await (await fetch(`${control}/features/old`)).json();
   await selectComputer();
-  await click("发送到选中的电脑");
-  await until(async () => (await body()).includes("请更新电脑端软件后重试"), "card picker file compatibility");
+  await click("Send to Selected Computer");
+  await until(async () => (await body()).includes("Update SnapGet on the computer"), "card picker file compatibility");
   const blocked = await (await fetch(control)).json();
   assert.equal(blocked.handshakes, before.handshakes);
   assert.equal(blocked.uploadRequests, before.uploadRequests);
   assert.deepEqual(blocked.uploads, before.uploads);
   await record("feature-card-file-blocked");
-  await click("返回选择电脑");
+  await click("Back to Computers");
   await until(async () => (await body()).includes("SnapGet file picker 中文"), "card file preview retained");
   await fetch(`${control}/features/supported`);
   await sendSelected();
@@ -489,12 +489,12 @@ async function inputChecks(control) {
   await record("file-picker-preview-and-send");
   await finish();
 
-  await selectSource("从相册选照片");
+  await selectSource("Choose Photo or Video");
   await until(() => /photo_picker_base|PhotoPicker/.test(hierarchy()), "system photo picker");
   shell("input", "keyevent", "BACK");
   await inputReady();
   await record("photo-picker-canceled");
-  await selectSource("从相册选照片");
+  await selectSource("Choose Photo or Video");
   const photo = await until(() => nodes(hierarchy()).find(node =>
     node["resource-id"].endsWith(":id/icon_thumbnail")), "seeded gallery photo");
   assert.ok(tapNode(photo));
@@ -523,38 +523,38 @@ function shareUrl(state, kind, ports) {
 
 async function releaseChecks(ports, control) {
   await until(async () => (await body()).includes("SnapGet cold system share 中文"), "release bridge and cold SEND", 45_000);
-  assert.ok(!(await body()).includes("已信任的电脑"), "Trust management belongs in settings");
-  assert.ok(!(await body()).includes("或粘贴 SnapGet 分享链接"), "Remove the manual receive link input");
-  await click("设置");
+  assert.ok(!(await body()).includes("Trusted Computers"), "Trust management belongs in settings");
+  assert.ok(!nodes(hierarchy()).some(node => node.class === "android.widget.EditText"), "No manual receive link input");
+  await click("Settings");
   const existing = nodes(hierarchy());
   const peerIndex = existing.findIndex(node => node.text === "00000000-0000-4000-8000-000000000001");
   if (peerIndex >= 0) {
-    const remove = existing.slice(peerIndex + 1).find(node => node.text === "删除本地信任");
+    const remove = existing.slice(peerIndex + 1).find(node => node.text === "Forget Computer");
     assert.ok(remove && tapNode(remove), "remove only the previous fixture trust");
   }
   await record("release-settings");
   shell("input", "keyevent", "BACK");
-  await until(async () => (await body()).includes("发送到电脑"), "Android Back returns from settings");
+  await until(async () => (await body()).includes("Send to Computer"), "Android Back returns from settings");
   await record("release-cold-send");
   shell("am", "start", "-n", fixtureComponent, "--ei", "httpPort", ports[0],
     "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
-  await click("重新搜索电脑");
+  await click("Search Again");
   await until(async () => {
     const text = await body();
-    return text.includes("SnapGet host test ·") && !text.includes("正在搜索局域网中的电脑");
+    return text.includes("SnapGet host test ·") && !text.includes("Searching for nearby computers");
   }, "settled release NSD");
   await click("SnapGet host test · 10.0.2.2、10.0.2.16");
-  await click("发送到选中的电脑");
-  await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "release PIN");
+  await click("Send to Selected Computer");
+  await until(async () => (await body()).includes("Enter the four-digit PIN shown on your computer"), "release PIN");
   const state = await (await fetch(control)).json();
   const input = nodes(hierarchy()).find(node => node["resource-id"] === "pin");
   assert.ok(input && tapNode(input), "release PIN field");
   shell("input", "text", state.pin);
   shell("input", "keyevent", "BACK");
-  await click("确认并发送");
-  await until(async () => (await body()).includes("分享完成"), "release signed text transfer");
+  await click("Confirm and Send");
+  await until(async () => (await body()).includes("Share Complete"), "release signed text transfer");
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
   await record("release-pin-send");
   await finish();
@@ -563,7 +563,7 @@ async function releaseChecks(ports, control) {
   await appForeground();
   await until(async () => {
     const text = await body();
-    return text.includes("SnapGet warm share after completion") && !text.includes("完成并返回");
+    return text.includes("SnapGet warm share after completion") && !text.includes("Done");
   }, "release new system share leaves completed page");
   await sendSelected();
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet warm share after completion"));
@@ -575,11 +575,11 @@ async function releaseChecks(ports, control) {
     const state = await (await fetch(`${control}/refresh/${kind}`)).json();
     shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", shareUrl(state, kind, ports));
     await appForeground();
-    await click("领取");
-    await until(async () => (await body()).includes("分享完成"), `release receive ${kind}`);
-    if (kind === "text") await click("复制");
+    await click("Receive");
+    await until(async () => (await body()).includes("Share Complete"), `release receive ${kind}`);
+    if (kind === "text") await click("Copy");
     await record(`release-receive-${kind}`);
-    await click("分享此项");
+    await click("Share Item");
     await closeChooser();
     await finish();
   }
@@ -616,18 +616,18 @@ try {
   } else {
   await connect();
   await until(async () => (await body()).includes("SnapGet cold system share 中文"), "cold SEND");
-  assert.ok(!(await body()).includes("当前分享"), "No active transfer must be present before tests");
+  assert.ok(await evaluate('!document.querySelector("[aria-label=\'Current Share\']")'), "No active transfer must be present before tests");
   assert.equal(await evaluate("document.querySelector('#share-link')"), null);
-  assert.ok(!(await body()).includes("已信任的电脑"), "Trust management belongs in settings");
-  await click("设置");
-  await until(async () => (await body()).includes("已信任的电脑"), "settings trust list");
+  assert.ok(!(await body()).includes("Trusted Computers"), "Trust management belongs in settings");
+  await click("Settings");
+  await until(async () => (await body()).includes("Trusted Computers"), "settings trust list");
   await evaluate(`(() => {
     const peer = [...document.querySelectorAll('article')].find(item => item.textContent.includes('00000000-0000-4000-8000-000000000001'));
     peer?.querySelector('button')?.click();
   })()`);
   await record("settings-trust-list");
   shell("input", "keyevent", "BACK");
-  await until(async () => (await body()).includes("发送到电脑"), "Android Back returns from settings");
+  await until(async () => (await body()).includes("Send to Computer"), "Android Back returns from settings");
   assert.ok(await evaluate("!!document.querySelector('.outbound')"), "Settings must preserve selected content");
   await record("cold-send-and-bridge");
 
@@ -635,20 +635,20 @@ try {
     "--ei", "tlsPort", ports[1], "--es", "host", "10.0.2.2");
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`);
   await appForeground();
-  await click("重新搜索电脑");
+  await click("Search Again");
   await until(() => evaluate("!!document.querySelector('input[name=device]')"), "system NSD advertisement");
   await evaluate("document.querySelector('input[name=device]').click()");
-  await click("发送到选中的电脑");
-  await until(async () => (await body()).includes("输入电脑上显示的四位 PIN"), "first PIN");
+  await click("Send to Selected Computer");
+  await until(async () => (await body()).includes("Enter the four-digit PIN shown on your computer"), "first PIN");
   const state = await (await fetch(control)).json();
   const wrongPin = state.pin === "0000" ? "9999" : "0000";
   await fill("#pin", wrongPin);
-  await click("确认并发送");
-  await until(async () => (await body()).includes("PIN_MISMATCH_OR_REJECTED"), "wrong PIN rejection");
+  await click("Confirm and Send");
+  await until(async () => (await body()).includes("Incorrect PIN"), "wrong PIN rejection");
   await record("wrong-pin");
   await fill("#pin", state.pin);
-  await click("确认并发送");
-  await until(async () => (await body()).includes("分享完成"), "text delivered");
+  await click("Confirm and Send");
+  await until(async () => (await body()).includes("Share Complete"), "text delivered");
   assert.ok(readFileSync(join(directory, "clipboard.ndjson"), "utf8").includes("SnapGet cold system share 中文"));
   await record("pin-send");
   await finish();
@@ -657,23 +657,23 @@ try {
     shell("am", "start", "-n", fixtureComponent, "--ei", "images", count);
     await appForeground();
     if (count > 1) {
-      await until(async () => (await body()).includes("每次只能分享一项内容"), "reject multiple system attachments");
+      await until(async () => (await body()).includes("You can share one item at a time"), "reject multiple system attachments");
       assert.equal(await evaluate("document.querySelectorAll('.outbound').length"), 0);
       await record("multiple-images-rejected");
-      await click("知道了");
+      await click("OK");
       continue;
     }
-    await until(async () => (await body()).includes("图片"), `warm SEND images ${count}`);
+    await until(async () => (await body()).includes("Image"), `warm SEND images ${count}`);
     assert.equal(await evaluate("document.querySelectorAll('.outbound').length"), 1, "Only one pending item is shown");
     assert.ok(await evaluate("!!document.querySelector('.outbound')"), "Incoming images must auto-fill selected content");
-    assert.ok(await evaluate("document.querySelector('section[aria-label=\"发送到电脑\"] button').disabled"),
+    assert.ok(await evaluate("document.querySelector('section[aria-label=\"Send to Computer\"] button').disabled"),
       "Adding more content must be disabled while an item is pending");
     await until(() => evaluate(`document.querySelectorAll('.outbound-files img').length === ${count} && [...document.querySelectorAll('.outbound-files img')].every(image => image.complete && image.naturalWidth > 0)`), "incoming image thumbnails");
-    await click("重新搜索电脑");
+    await click("Search Again");
     await until(() => evaluate("!!document.querySelector('input[name=device]')"), "rediscovery after system entry");
     await evaluate("document.querySelector('input[name=device]').click()");
-    await click("发送到选中的电脑");
-    await until(async () => (await body()).includes("分享完成"), "trusted image send");
+    await click("Send to Selected Computer");
+    await until(async () => (await body()).includes("Share Complete"), "trusted image send");
     const received = readdirSync(join(directory, "uploads"));
     assert.equal(received.length, 1, "PC received the single image once");
     for (const filename of received) assert.deepEqual(readFileSync(join(directory, "uploads", filename)),
@@ -690,57 +690,57 @@ try {
       shell("am", "force-stop", packageName);
       shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
       await connect();
-      await until(async () => (await body()).includes("收到电脑分享链接"), "cold VIEW");
-      await click("领取");
+      await until(async () => (await body()).includes("Incoming share link"), "cold VIEW");
+      await click("Receive");
     } else {
       shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
       await appForeground();
-      await click("领取");
+      await click("Receive");
     }
     if (kind === "partial") {
-      await until(async () => (await body()).includes("部分内容接收失败"), "partial receive");
-      assert.ok((await body()).includes("已完成 1 / 2 项"), "Keep the successful item");
+      await until(async () => (await body()).includes("Some items could not be received"), "partial receive");
+      assert.ok((await body()).includes("Received 1 of 2"), "Keep the successful item");
       await record("partial-receive");
       await fetch(`${control}/restore/partial`);
-      await click("重试此项");
-      await until(async () => (await body()).includes("Stash expired or source file unavailable"), "PC rejects permanently missing source");
-      assert.ok((await body()).includes("已完成 1 / 2 项"), "A failed retry preserves the successful item");
+      await click("Retry Item");
+      await until(async () => (await body()).includes("The share expired or its content is unavailable"), "PC rejects permanently missing source");
+      assert.ok((await body()).includes("Received 1 of 2"), "A failed retry preserves the successful item");
       await record("partial-retry-rejected");
-      await click("分享此项");
+      await click("Share Item");
       await closeChooser();
       await finish();
       continue;
     }
-    await until(async () => (await body()).includes("分享完成"), `receive ${kind}`);
+    await until(async () => (await body()).includes("Share Complete"), `receive ${kind}`);
     assert.equal(await evaluate("document.querySelectorAll('.results > li').length"), ["mixed", "partial"].includes(kind) ? 2 : 1);
-    if (["text", "html", "link"].includes(kind)) await click("复制");
+    if (["text", "html", "link"].includes(kind)) await click("Copy");
     if (kind === "html") {
       assert.equal(await evaluate("document.querySelector('iframe').getAttribute('sandbox')"), "");
     }
     if (kind === "image" || kind === "mixed") {
-      await click("预览图片");
+      await click("Preview Image");
       await until(() => evaluate("[...document.querySelectorAll('.results img')].some(image => image.complete && image.naturalWidth > 0)"), "content URI image preview");
     }
     await record(`receive-${kind}`);
-    await click("分享此项");
+    await click("Share Item");
     await closeChooser();
     await finish();
   }
-  await click("设置");
-  await click("删除本地信任");
-  await until(async () => (await body()).includes("首次发送时输入电脑显示的 PIN"), "trust removal");
+  await click("Settings");
+  await click("Forget Computer");
+  await until(async () => (await body()).includes("Enter the PIN shown on the computer the first time you send"), "trust removal");
   await record("trust-removed");
-  await click("返回");
+  await click("Back");
   const canceledLink = new URL("https://dl.boldman.net/share");
   canceledLink.search = new URLSearchParams({ ips: "192.0.2.1", p: "1", sp: "1", sid: "cancel-host-test", opt: "123456" });
   shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", canceledLink.toString());
   await appForeground();
-  await click("领取");
-  await until(async () => (await body()).includes("正在连接电脑"), "pending transfer");
-  await click("取消分享");
+  await click("Receive");
+  await until(async () => (await body()).includes("Connecting to computer"), "pending transfer");
+  await click("Cancel Share");
   await until(() => evaluate("!!document.querySelector('.van-dialog__confirm')"), "cancel confirmation");
-  await click("确认");
-  await until(async () => (await body()).includes("分享已取消"), "cancel live transfer");
+  await click("Confirm");
+  await until(async () => (await body()).includes("Share Canceled"), "cancel live transfer");
   await record("cancel-transfer");
   await finish();
   }

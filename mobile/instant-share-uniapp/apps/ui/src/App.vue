@@ -12,6 +12,7 @@ import { htmlPreviewDocument, isTransferActive, isFeatureQueryFailure, receiveSu
 import { NativeBridge } from "./native";
 import { ApplicationController } from "./controller";
 import SettingsPage from "./SettingsPage.vue";
+import appIcon from "../../../native/android/app/src/main/res/drawable-nodpi/snapget_icon.png";
 
 const controller = new ApplicationController(new NativeBridge());
 const state = controller.state;
@@ -22,14 +23,14 @@ const selectedDevice = ref("");
 const sourcePickerOpen = ref(false);
 const settingsOpen = ref(false);
 const sources = [
-  { name: "从相册选照片", source: "photos" as const },
-  { name: "从文件 App 选文件", source: "files" as const },
-  { name: "粘贴剪贴板内容", source: "clipboard" as const },
+  { name: "Choose Photo or Video", source: "photos" as const },
+  { name: "Choose File", source: "files" as const },
+  { name: "Paste from Clipboard", source: "clipboard" as const },
 ];
 const previews = ref<Record<number, string>>({});
 const dialogOpen = ref(false);
-const phases = { checking: "正在确认电脑功能", connecting: "正在连接电脑", pin: "验证电脑", sending: "正在发送", receiving: "正在接收", completed: "分享完成", partial: "部分内容接收失败", failed: "分享失败", canceled: "分享已取消" };
-const statuses = { pending: "等待接收", downloading: "接收中", completed: "已完成", failed: "失败", canceled: "已取消" };
+const phases = { checking: "Checking computer compatibility", connecting: "Connecting to computer", pin: "Verify Computer", sending: "Sending", receiving: "Receiving", completed: "Share Complete", partial: "Some items could not be received", failed: "Share Failed", canceled: "Share Canceled" };
+const statuses = { pending: "Waiting", downloading: "Receiving", completed: "Complete", failed: "Failed", canceled: "Canceled" };
 const payload = computed(() => state.snapshot.inbox.find((item) => item.id === state.selectedPayloadId));
 const active = computed(() => isTransferActive(flow.value));
 const flowIcons: Record<string, string> = { completed: "passed", partial: "warning-o", failed: "close", canceled: "revoke" };
@@ -52,7 +53,7 @@ async function selectContent(action: typeof sources[number]) {
 }
 async function cancel() {
   const current = flow.value;
-  if (current && await confirm("取消当前分享？", "正在发送的内容可能已到达电脑，重新发送前请先核对。")) {
+  if (current && await confirm("Cancel this share?", "The computer may already have received the item. Check before sending again.")) {
     if (flow.value?.id === current.id && isTransferActive(flow.value)) await controller.action("cancel", { flowId: current.id });
   }
 }
@@ -60,7 +61,7 @@ async function confirm(title: string, message: string) {
   if (dialogOpen.value) return false;
   dialogOpen.value = true;
   try {
-    await showConfirmDialog({ title, message, confirmButtonText: "确认", cancelButtonText: "继续保留" });
+    await showConfirmDialog({ title, message, confirmButtonText: "Confirm", cancelButtonText: "Go Back" });
     return true;
   } catch {
     return false;
@@ -71,7 +72,7 @@ async function finish() {
 }
 async function retrySend() {
   const current = flow.value;
-  if (current && (isFeatureQueryFailure(current) || await confirm("重新发送？", "请先核对电脑是否已收到内容。重新发送可能造成重复。"))) {
+  if (current && (isFeatureQueryFailure(current) || await confirm("Send again?", "Check whether the computer already received the item to avoid sending a duplicate."))) {
     if (flow.value?.id === current.id) await controller.action("retrySend", { flowId: current.id, pairAgain: current.trustInvalid === true });
   }
 }
@@ -83,7 +84,7 @@ async function preview(item: ReceivedItem) {
   if (result) previews.value = { ...previews.value, [item.index]: result.url };
 }
 async function copy(item: ReceivedItem) {
-  if (await controller.itemAction("copyItem", item.index)) showToast("已复制");
+  if (await controller.itemAction("copyItem", item.index)) showToast("Copied");
 }
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -109,21 +110,21 @@ onUnmounted(() => {
 <template>
   <main>
     <header v-if="!settingsOpen" class="brand">
-      <span class="brand-mark" aria-hidden="true"><VanIcon name="exchange" /></span>
-      <div class="brand-copy"><h1>SnapGet</h1><p>手机与电脑，直接分享</p></div>
-      <VanButton class="settings-button" icon="setting-o" aria-label="设置" @click="settingsOpen = true" />
+      <img class="brand-mark" :src="appIcon" alt="" width="48" height="48">
+      <div class="brand-copy"><h1>SnapGet</h1><p>Share between phone and computer</p></div>
+      <VanButton class="settings-button" icon="setting-o" aria-label="Settings" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
-      请在 SnapGet App 中使用。浏览器可预览页面。
-      <VanButton size="small" plain type="primary" @click="refresh">连接应用</VanButton>
+      Open SnapGet to share. This browser view is a preview.
+      <VanButton size="small" plain type="primary" @click="refresh">Connect to App</VanButton>
     </VanNoticeBar>
     <VanNoticeBar v-if="state.error && state.error !== flow?.message" wrapable color="var(--sg-danger)" background="var(--sg-danger-soft)" role="alert">{{ state.error }}</VanNoticeBar>
     <section v-if="state.snapshot.entryError" class="card error-card" role="alert">
       <p>{{ state.snapshot.entryError }}</p>
-      <VanButton size="small" plain @click="controller.action('clearError')">知道了</VanButton>
+      <VanButton size="small" plain @click="controller.action('clearError')">OK</VanButton>
     </section>
     <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy || active" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
-    <section v-else-if="flow" class="flow" aria-label="当前分享">
+    <section v-else-if="flow" class="flow" aria-label="Current Share">
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>
         <h2>{{ phases[flow.phase] }}</h2>
@@ -132,83 +133,83 @@ onUnmounted(() => {
       </div>
       <form v-if="flow.phase === 'pin'" class="card pin-card" @submit.prevent="confirmPin">
         <VanIcon class="section-icon" name="desktop-o" size="32" aria-hidden="true" />
-        <label for="pin">输入电脑上显示的四位 PIN</label>
-        <p class="muted">首次验证后，这台电脑将保存到信任列表。</p>
-        <VanField id="pin" v-model="pin" type="digit" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" required placeholder="0000" aria-label="四位 PIN" />
-        <VanButton block type="primary" :loading="state.busy" :disabled="!/^\d{4}$/.test(pin)" native-type="submit">确认并发送</VanButton>
+        <label for="pin">Enter the four-digit PIN shown on your computer</label>
+        <p class="muted">SnapGet will remember this computer after you verify it.</p>
+        <VanField id="pin" v-model="pin" type="digit" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" required placeholder="0000" aria-label="Four-digit PIN" />
+        <VanButton block type="primary" :loading="state.busy" :disabled="!/^\d{4}$/.test(pin)" native-type="submit">Confirm and Send</VanButton>
       </form>
       <div v-if="flow.mode === 'send' && flow.phase === 'sending'" class="card">
-        <p v-if="flow.itemCount">已发送 {{ flow.sentItems ?? 0 }} / {{ flow.itemCount }} 项</p>
-        <VanProgress v-if="flow.total > 0" :percentage="percent(flow.completed, flow.total)" :show-pivot="false" aria-label="发送进度" />
+        <p v-if="flow.itemCount">Sent {{ flow.sentItems ?? 0 }} of {{ flow.itemCount }}</p>
+        <VanProgress v-if="flow.total > 0" :percentage="percent(flow.completed, flow.total)" :show-pivot="false" aria-label="Send progress" />
         <p v-if="flow.total > 0" class="muted">{{ size(flow.completed) }} / {{ size(flow.total) }}</p>
       </div>
       <template v-if="flow.mode === 'receive' && flow.items.length">
         <div class="receive-summary">
-          <p role="status">已完成 {{ summary.completed }} / {{ summary.total }} 项</p>
-          <VanProgress :percentage="percent(summary.completed, summary.total)" :show-pivot="false" aria-label="接收总进度" />
+          <p role="status">Received {{ summary.completed }} of {{ summary.total }}</p>
+          <VanProgress :percentage="percent(summary.completed, summary.total)" :show-pivot="false" aria-label="Overall receive progress" />
         </div>
         <ol class="results">
           <li v-for="item in flow.items" :key="item.index">
             <article class="card result-card">
               <div class="item-heading">
                 <span class="file-icon" aria-hidden="true"><VanIcon :name="({ text: 'notes-o', html: 'description-o', link: 'link-o', file: 'description-o' })[item.type]" /></span>
-                <div class="item-title"><h3>{{ item.filename || ({ text: "文本", html: "富文本", link: "链接", file: "文件" })[item.type] }}</h3><p v-if="item.size_bytes !== undefined" class="muted">{{ size(item.size_bytes) }}</p></div>
+                <div class="item-title"><h3>{{ item.filename || ({ text: "Text", html: "Rich Text", link: "Link", file: "File" })[item.type] }}</h3><p v-if="item.size_bytes !== undefined" class="muted">{{ size(item.size_bytes) }}</p></div>
                 <VanTag plain :type="item.status === 'completed' ? 'success' : item.status === 'failed' ? 'danger' : 'primary'" role="status">{{ statuses[item.status] }}</VanTag>
               </div>
               <p v-if="item.error" class="error-text" role="alert">{{ item.error }}</p>
               <VanProgress v-if="item.status === 'downloading' && item.total > 0" :percentage="percent(item.completed, item.total)" :show-pivot="false" />
               <template v-if="item.status === 'completed'">
                 <p v-if="item.type === 'text' || item.type === 'link'" class="content" :class="{ mono: item.type === 'link' }">{{ item.content }}</p>
-                <iframe v-if="item.type === 'html'" sandbox="" :srcdoc="htmlPreviewDocument(item.content ?? '')" title="富文本预览" />
-                <img v-if="previews[item.index]" :src="previews[item.index]" alt="收到的图片">
+                <iframe v-if="item.type === 'html'" sandbox="" :srcdoc="htmlPreviewDocument(item.content ?? '')" title="Rich text preview" />
+                <img v-if="previews[item.index]" :src="previews[item.index]" alt="Received image">
                 <div class="item-actions">
-                  <VanButton v-if="item.type !== 'file'" size="small" plain icon="description-o" @click="copy(item)">复制</VanButton>
-                  <VanButton v-if="item.type === 'link'" size="small" plain icon="link-o" @click="controller.openLink(item.content ?? '')">打开链接</VanButton>
-                  <VanButton v-if="item.type === 'file' && /^image\/(png|jpeg|gif|webp|bmp)$/.test(item.content_type ?? '') && !previews[item.index]" size="small" plain icon="photo-o" @click="preview(item)">预览图片</VanButton>
-                  <VanButton size="small" plain type="primary" icon="share-o" @click="controller.itemAction('shareItem', item.index)">分享此项</VanButton>
+                  <VanButton v-if="item.type !== 'file'" size="small" plain icon="description-o" @click="copy(item)">Copy</VanButton>
+                  <VanButton v-if="item.type === 'link'" size="small" plain icon="link-o" @click="controller.openLink(item.content ?? '')">Open Link</VanButton>
+                  <VanButton v-if="item.type === 'file' && /^image\/(png|jpeg|gif|webp|bmp)$/.test(item.content_type ?? '') && !previews[item.index]" size="small" plain icon="photo-o" @click="preview(item)">Preview Image</VanButton>
+                  <VanButton size="small" plain type="primary" icon="share-o" @click="controller.itemAction('shareItem', item.index)">Share Item</VanButton>
                 </div>
               </template>
-              <VanButton v-if="item.status === 'failed' && flow.phase === 'partial'" size="small" plain type="primary" :disabled="state.busy" @click="controller.action('retryItem', { flowId: flow.id, index: item.index })">重试此项</VanButton>
+              <VanButton v-if="item.status === 'failed' && flow.phase === 'partial'" size="small" plain type="primary" :disabled="state.busy" @click="controller.action('retryItem', { flowId: flow.id, index: item.index })">Retry Item</VanButton>
             </article>
           </li>
         </ol>
       </template>
       <div class="flow-actions">
-        <VanButton v-if="active" block plain :disabled="dialogOpen" @click="cancel">取消分享</VanButton>
+        <VanButton v-if="active" block plain :disabled="dialogOpen" @click="cancel">Cancel Share</VanButton>
         <template v-else>
-          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="state.busy" @click="retrySend">{{ isFeatureQueryFailure(flow) ? "重试" : flow.trustInvalid ? "重新配对并发送" : "核对电脑后重新发送" }}</VanButton>
-          <VanButton v-if="flow.mode === 'send' && isFeatureQueryFailure(flow)" block plain :disabled="state.busy" @click="finish">返回选择电脑</VanButton>
-          <VanButton v-if="!isFeatureQueryFailure(flow)" block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" @click="finish">完成并返回</VanButton>
+          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="state.busy" @click="retrySend">{{ isFeatureQueryFailure(flow) ? "Retry" : flow.trustInvalid ? "Pair Again and Send" : "Send Again" }}</VanButton>
+          <VanButton v-if="flow.mode === 'send' && isFeatureQueryFailure(flow)" block plain :disabled="state.busy" @click="finish">Back to Computers</VanButton>
+          <VanButton v-if="!isFeatureQueryFailure(flow)" block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" @click="finish">Done</VanButton>
         </template>
       </div>
     </section>
     <template v-else>
       <section v-if="!state.snapshot.hasSucceeded" class="card welcome">
         <VanIcon name="desktop-o" class="section-icon" size="32" aria-hidden="true" />
-        <h2>开始使用</h2>
-        <p>在电脑安装并打开 SnapGet，将手机和电脑连接到同一 Wi-Fi。</p>
-        <div class="welcome-step"><VanIcon name="scan" aria-hidden="true" /><p>电脑发到手机：扫描电脑上的分享二维码。</p></div>
-        <div class="welcome-step"><VanIcon name="share-o" aria-hidden="true" /><p>手机发到电脑：选择照片、文件或粘贴内容，也可以从其他应用分享给 SnapGet。</p></div>
+        <h2>Get Started</h2>
+        <p>Install and open SnapGet on your computer. Connect both devices to the same Wi-Fi network.</p>
+        <div class="welcome-step"><VanIcon name="scan" aria-hidden="true" /><p>To receive, scan the QR code on your computer.</p></div>
+        <div class="welcome-step"><VanIcon name="share-o" aria-hidden="true" /><p>To send, choose an item here or share it with SnapGet from another app.</p></div>
       </section>
-      <section class="card" aria-label="接收电脑分享">
-        <h2>接收电脑分享</h2><p class="muted">扫描电脑二维码，即可领取内容。</p>
-        <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy" @click="controller.scan()">扫描二维码</VanButton>
+      <section class="card" aria-label="Receive from Computer">
+        <h2>Receive from Computer</h2><p class="muted">Scan the QR code shown on your computer.</p>
+        <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy" @click="controller.scan()">Scan QR Code</VanButton>
         <article v-for="link in state.snapshot.links" :key="link" class="pending-link">
-          <p>收到电脑分享链接</p>
+          <p>Incoming share link</p>
           <div class="item-actions">
-            <VanButton size="small" type="primary" :disabled="state.busy" @click="controller.receiveLink(link)">领取</VanButton>
-            <VanButton size="small" plain @click="controller.action('dismissLink', { link })">忽略</VanButton>
+            <VanButton size="small" type="primary" :disabled="state.busy" @click="controller.receiveLink(link)">Receive</VanButton>
+            <VanButton size="small" plain @click="controller.action('dismissLink', { link })">Ignore</VanButton>
           </div>
         </article>
       </section>
-      <section class="card" aria-label="发送到电脑">
-        <div class="send-heading"><h2>发送到电脑</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy || !!payload" @click="sourcePickerOpen = true">选择内容</VanButton></div>
-        <p v-if="!payload" class="muted">每次选择一项照片、文件或剪贴板内容，预览后选择电脑发送。也支持其他应用的系统分享。</p>
-        <p v-else class="muted">每次只能发送一项内容，点击卡片右上角 × 删除后可重新选择。</p>
+      <section class="card" aria-label="Send to Computer">
+        <div class="send-heading"><h2>Send to Computer</h2><VanButton size="small" plain type="primary" icon="plus" :disabled="!state.available || state.busy || !!payload" @click="sourcePickerOpen = true">Choose Content</VanButton></div>
+        <p v-if="!payload" class="muted">Choose a photo, video, or file, or paste from the clipboard. You can also share to SnapGet from another app.</p>
+        <p v-else class="muted">You can send one item at a time. Tap × to choose something else.</p>
         <article v-if="payload" class="outbound">
           <div class="outbound-heading">
-            <span>{{ ({ image: "图片", file: "文件", link: "链接", text: "文本" })[payload.type] }}</span>
-            <VanButton class="remove-content" size="small" plain icon="cross" aria-label="删除待发送内容" :disabled="state.busy" @click="controller.action('dismiss', { id: payload.id })" />
+            <span>{{ ({ image: "Image", file: "File", link: "Link", text: "Text" })[payload.type] }}</span>
+            <VanButton class="remove-content" size="small" plain icon="cross" aria-label="Remove Pending Item" :disabled="state.busy" @click="controller.action('dismiss', { id: payload.id })" />
           </div>
           <p v-if="payload.text" class="content outbound-text" :class="{ mono: payload.type === 'link' }">{{ payload.text }}</p>
           <ul v-if="outboundFiles(payload).length" class="outbound-files">
@@ -219,20 +220,20 @@ onUnmounted(() => {
               <p v-if="file.previewText" class="content outbound-text">{{ file.previewText }}</p>
             </li>
           </ul>
-          <p v-if="payload.ignored" class="ignored">本次另有 {{ payload.ignored }} 项附带内容未加入发送，仅发送所选附件。</p>
+          <p v-if="payload.ignored" class="ignored">Only the selected attachment will be sent. Skipped {{ payload.ignored }} accompanying {{ payload.ignored === 1 ? "item" : "items" }}.</p>
         </article>
-        <div class="search-heading"><h3>附近的电脑</h3><VanButton size="small" plain icon="replay" :disabled="!state.available" @click="controller.discover()">重新搜索电脑</VanButton></div>
-        <div v-if="state.searching" class="empty-state" role="status"><VanLoading size="24" /><p>正在搜索局域网中的电脑…</p></div>
-        <div v-else-if="!state.snapshot.devices.length" class="empty-state"><VanIcon name="desktop-o" size="36" aria-hidden="true" /><p>尚未发现电脑。请确认 SnapGet 已打开，且两台设备在同一局域网。</p></div>
+        <div class="search-heading"><h3>Nearby Computers</h3><VanButton size="small" plain icon="replay" :disabled="!state.available" @click="controller.discover()">Search Again</VanButton></div>
+        <div v-if="state.searching" class="empty-state" role="status"><VanLoading size="24" /><p>Searching for nearby computers…</p></div>
+        <div v-else-if="!state.snapshot.devices.length" class="empty-state"><VanIcon name="desktop-o" size="36" aria-hidden="true" /><p>No computers found. Open SnapGet on your computer and connect both devices to the same network.</p></div>
         <p v-if="state.discoveryError" class="error-text" role="alert">{{ state.discoveryError }}</p>
         <label v-for="device in state.snapshot.devices" :key="device.id" class="choice" :class="{ selected: selectedDevice === device.id }">
           <input v-model="selectedDevice" type="radio" name="device" :value="device.id">
           <VanIcon name="desktop-o" class="section-icon" size="24" aria-hidden="true" />
-          <span>{{ device.name }} · {{ device.hosts.join("、") }}</span>
+          <span>{{ device.name }} · {{ device.hosts.join(", ") }}</span>
         </label>
-        <VanButton block type="primary" icon="exchange" :disabled="!payload || !state.snapshot.devices.some(device => device.id === selectedDevice) || state.busy" @click="send">发送到选中的电脑</VanButton>
+        <VanButton block type="primary" icon="exchange" :disabled="!payload || !state.snapshot.devices.some(device => device.id === selectedDevice) || state.busy" @click="send">Send to Selected Computer</VanButton>
       </section>
     </template>
-    <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="选择发送内容" cancel-text="取消" close-on-click-action safe-area-inset-bottom @select="selectContent" />
+    <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="Choose Content to Send" cancel-text="Cancel" close-on-click-action safe-area-inset-bottom @select="selectContent" />
   </main>
 </template>

@@ -37,7 +37,7 @@
 		<string>_instantshare._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>扫描电脑上的 SnapGet 分享二维码。</string>
+	<string>Scan SnapGet QR codes shown on your computer.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
@@ -64,9 +64,9 @@
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>发现并连接局域网中的 SnapGet 电脑，直接传输分享内容。</string>
+	<string>Find nearby computers running SnapGet and share directly over your local network.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>将收到的图片保存到照片图库。</string>
+	<string>Save received images to your photo library.</string>
 	<key>SharedKeychainAccessGroup</key>
 	<string>$(AppIdentifierPrefix)net.boldman.common</string>
 </dict>

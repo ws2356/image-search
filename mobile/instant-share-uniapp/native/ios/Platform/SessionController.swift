@@ -89,15 +89,15 @@ final class SessionController {
             let endpoint = try decode(Endpoint.self, from: params["device"] ?? [:])
             try endpoint.validate()
             guard let payload = shares.inbox.first(where: { $0.id == params["payloadId"] as? String }) else {
-                throw NativeFailure(message: "待发送内容已失效。")
+                throw NativeFailure(message: "The pending item is no longer available.")
             }
             beginSend(payload, endpoint: endpoint, pairAgain: false)
         case "confirmPin":
             try requireFlow(params)
-            guard flow?.phase == "pin", operation == nil else { throw NativeFailure(message: "当前没有等待输入的 PIN。") }
+            guard flow?.phase == "pin", operation == nil else { throw NativeFailure(message: "No share is waiting for a PIN.") }
             let pin = try required(params, "pin")
             guard pin.count == 4, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                throw NativeFailure(message: "请输入电脑上的四位 PIN。")
+                throw NativeFailure(message: "Enter the four-digit PIN shown on your computer.")
             }
             launch { [self] in
                 guard let client, let endpoint else { return }
@@ -113,7 +113,7 @@ final class SessionController {
             let endpoint = try decode(Endpoint.self, from: params["link"] ?? [:])
             try endpoint.validate()
             guard let sessionID = endpoint.sessionId, !sessionID.isEmpty, let secret = endpoint.optCode, !secret.isEmpty else {
-                throw NativeFailure(message: "领取信息不完整，请重新扫码。")
+                throw NativeFailure(message: "The share details are incomplete. Scan the QR code again.")
             }
             self.endpoint = endpoint
             payload = nil
@@ -142,7 +142,7 @@ final class SessionController {
         case "retrySend":
             try requireFlow(params)
             guard flow?.terminal == true, let payload, let endpoint else {
-                throw NativeFailure(message: "当前不能重新发送。")
+                throw NativeFailure(message: "This share cannot be sent again right now.")
             }
             client?.cancel()
             beginSend(payload, endpoint: endpoint, pairAgain: params["pairAgain"] as? Bool == true)
@@ -151,7 +151,7 @@ final class SessionController {
             guard operation == nil, flow?.mode == "receive", flow?.phase == "partial",
                   let index = params["index"] as? Int,
                   flow?.items.contains(where: { $0.index == index && $0.status == "failed" }) == true else {
-                throw NativeFailure(message: "此项当前不能重试。")
+                throw NativeFailure(message: "This item cannot be retried right now.")
             }
             flow?.phase = "receiving"
             launch { [self] in await receiveItem(index); completeReceive() }
@@ -161,7 +161,7 @@ final class SessionController {
             operation = nil
             client?.cancel()
             flow?.phase = "canceled"
-            flow?.message = "已取消；电脑可能已收到正在发送的内容，请核对后再发送。"
+            flow?.message = "The computer may already have received the item. Check before sending again."
             if let items = flow?.items {
                 flow?.items = items.map {
                     var item = $0
@@ -173,17 +173,17 @@ final class SessionController {
             try requireFlow(params)
             try finish()
         case "forget":
-            guard flow == nil || flow?.terminal == true else { throw NativeFailure(message: "请先结束当前传输。") }
+            guard flow == nil || flow?.terminal == true else { throw NativeFailure(message: "Finish the current transfer first.") }
             try await trusts.forget(required(params, "deviceId"))
         case "dismiss":
             let id = try required(params, "id")
-            guard payload?.id != id || flow == nil else { throw NativeFailure(message: "请先结束当前传输。") }
+            guard payload?.id != id || flow == nil else { throw NativeFailure(message: "Finish the current transfer first.") }
             shares.dismiss(id)
         case "dismissLink":
             let link = try required(params, "link")
             shares.links.removeAll { $0 == link }
         case "clearError": shares.entryError = ""
-        default: throw NativeFailure(message: "未知原生方法：\(method)")
+        default: throw NativeFailure(message: "Unknown native method: \(method)")
         }
         publish()
         return snapshot()
@@ -193,7 +193,7 @@ final class SessionController {
         try requireFlow(params)
         guard let index = params["index"] as? Int,
               let item = flow?.items.first(where: { $0.index == index && $0.status == "completed" }) else {
-            throw NativeFailure(message: "此项尚未接收完成。")
+            throw NativeFailure(message: "This item is still being received.")
         }
         return item
     }
@@ -239,7 +239,7 @@ final class SessionController {
                     wrongPIN = ["INVALID_PIN", "INVALID_PAIRING_AUTH", "PAIRING_AUTH_INVALID", "PIN_MISMATCH", "PIN_MISMATCH_OR_REJECTED"].contains(code)
                 } else { wrongPIN = false }
                 if flow?.phase == "pin", wrongPIN {
-                    flow?.message = "PIN 不正确，请核对电脑上的四位 PIN 后重试。"
+                    flow?.message = "Incorrect PIN. Check the four-digit PIN on your computer and try again."
                 } else {
                     flow?.phase = "failed"
                     flow?.message = error.localizedDescription
@@ -256,7 +256,7 @@ final class SessionController {
 
     private func upload() async throws {
         try Task.checkCancellation()
-        guard let payload, let client else { throw NativeFailure(message: "待发送内容已失效。") }
+        guard let payload, let client else { throw NativeFailure(message: "The pending item is no longer available.") }
         flow?.phase = "sending"
         flow?.message = ""
         publish()
@@ -334,7 +334,7 @@ final class SessionController {
     }
 
     private func finish() throws {
-        guard flow?.terminal == true else { throw NativeFailure(message: "请先取消或等待传输完成。") }
+        guard flow?.terminal == true else { throw NativeFailure(message: "Wait for the transfer to finish or cancel it first.") }
         operation?.cancel()
         operation = nil
         client?.cancel()
@@ -351,12 +351,12 @@ final class SessionController {
     }
 
     private func requireIdle() throws {
-        guard flow == nil, operation == nil else { throw NativeFailure(message: "请先完成并退出当前分享。") }
+        guard flow == nil, operation == nil else { throw NativeFailure(message: "Finish and close the current share first.") }
     }
 
     private func requireFlow(_ params: [String: Any]) throws {
         guard let flow, flow.id == (try required(params, "flowId")) else {
-            throw NativeFailure(message: "会话已结束。")
+            throw NativeFailure(message: "This session has ended.")
         }
     }
 }

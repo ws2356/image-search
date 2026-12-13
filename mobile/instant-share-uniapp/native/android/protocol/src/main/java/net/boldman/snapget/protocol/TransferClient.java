@@ -239,13 +239,11 @@ public final class TransferClient implements AutoCloseable {
         int status = connection.getResponseCode();
         if (status == 200) return;
         String code = "HTTP_REQUEST_FAILED";
-        String message = "PC request failed (" + status + ")";
         try (InputStream input = connection.getErrorStream()) {
             JsonObject error = readJson(input);
             if (error.has("error_code")) code = error.get("error_code").getAsString();
-            if (error.has("message")) message = error.get("message").getAsString();
         } catch (Exception ignored) {}
-        throw new ProtocolException(status, code, message);
+        throw new ProtocolException(status, code);
     }
 
     private JsonObject readJson(InputStream input) throws IOException {

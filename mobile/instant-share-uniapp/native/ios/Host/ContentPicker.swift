@@ -14,7 +14,7 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
     init(host: UIViewController) { self.host = host }
 
     func select(_ source: String) async throws -> [InstantSharePayloadEnvelope] {
-        guard continuation == nil else { throw NativeFailure(message: "请先完成当前内容选择。") }
+        guard continuation == nil else { throw NativeFailure(message: "Finish choosing the current item first.") }
         if source == "clipboard" {
             let pasteboard = UIPasteboard.general
             if let image = pasteboard.image, let data = image.pngData() {
@@ -30,16 +30,16 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
                 return [InstantSharePayloadEnvelope(payloadType: isLink ? .link : .text, textContent: text,
                     fileURL: nil, filename: nil, contentType: "text/plain", fileSizeBytes: Int64(text.utf8.count))]
             }
-            throw NativeFailure(message: "剪贴板为空或内容类型不受支持，请先复制文字、链接或图片。")
+            throw NativeFailure(message: "No supported content on the clipboard. Copy text, a link, or an image first.")
         }
         guard ["photos", "files"].contains(source), let host, host.presentedViewController == nil else {
-            throw NativeFailure(message: "无法打开内容选择器，请关闭当前弹窗后重试。")
+            throw NativeFailure(message: "Could not open the picker. Close the current dialog and try again.")
         }
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             if source == "photos" {
                 var configuration = PHPickerConfiguration()
-                configuration.filter = .images
+                configuration.filter = .any(of: [.images, .videos])
                 configuration.selectionLimit = 1
                 configuration.preferredAssetRepresentationMode = .current
                 let picker = PHPickerViewController(configuration: configuration)
@@ -60,13 +60,27 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
         let item = NSExtensionItem()
         item.attachments = results.map(\.itemProvider)
         Task {
-            do { complete(.success(try await InstantSharePayloadExtractor.extract(from: [item]))) }
-            catch { complete(.failure(error)) }
+            do {
+                let content = try await InstantSharePayloadExtractor.extract(from: [item])
+                complete(.success(await prepareAlbumSelection(content)))
+            } catch { complete(.failure(error)) }
         }
     }
 
+    private func prepareAlbumSelection(_ content: [InstantSharePayloadEnvelope]) async -> [InstantSharePayloadEnvelope] {
+        guard content.count == 1, let video = content.first, video.payloadType == .video,
+              let source = video.fileURL,
+              let destination = await AlbumVideoExport.preferredMP4(for: source, contentType: video.contentType),
+              let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+            return content
+        }
+        try? FileManager.default.removeItem(at: source)
+        return [InstantSharePayloadEnvelope(payloadType: .video, textContent: nil, fileURL: destination,
+            filename: destination.lastPathComponent, contentType: "video/mp4", fileSizeBytes: Int64(size))]
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard urls.count <= 1 else { complete(.failure(NativeFailure(message: "每次只能分享一项内容，请重新选择。"))); return }
+        guard urls.count <= 1 else { complete(.failure(NativeFailure(message: "You can share one item at a time. Choose a single item."))); return }
         var envelopes: [InstantSharePayloadEnvelope] = []
         do {
             for url in urls {
@@ -93,7 +107,7 @@ final class ContentPicker: NSObject, PHPickerViewControllerDelegate, UIDocumentP
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { complete(.success([])) }
 
-    func cancel() { complete(.failure(NativeFailure(message: "内容选择已结束，请重试。"))) }
+    func cancel() { complete(.failure(NativeFailure(message: "The picker closed. Try again."))) }
 
     private func complete(_ result: Result<[InstantSharePayloadEnvelope], Error>) {
         let continuation = continuation

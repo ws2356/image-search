@@ -26,7 +26,7 @@ final class SceneLifecycleTests: XCTestCase {
 
     private func assertHomepage(_ app: XCUIApplication) {
         let scan = app.webViews.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@", "扫描二维码")
+            NSPredicate(format: "label CONTAINS %@", "Scan QR Code")
         ).firstMatch
         XCTAssertTrue(scan.waitForExistence(timeout: 20), "The offline homepage must load in the restored scene.")
         XCTAssertEqual(app.state, .runningForeground)

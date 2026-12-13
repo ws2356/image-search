@@ -23,7 +23,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         super.viewDidLoad()
         view.backgroundColor = .black
         let cancel = UIButton(type: .system)
-        cancel.setTitle("取消扫描", for: .normal)
+        cancel.setTitle("Cancel Scan", for: .normal)
         cancel.backgroundColor = .systemBackground
         cancel.layer.cornerRadius = 12
         cancel.addTarget(self, action: #selector(cancelScan), for: .touchUpInside)
@@ -51,17 +51,17 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         let allowed = await AVCaptureDevice.requestAccess(for: .video)
         guard completion != nil else { return }
         guard allowed else {
-            finish(.failure(NativeFailure(code: "CAMERA_DENIED", message: "相机权限未开启。请在系统设置中允许 SnapGet 使用相机后重试。")))
+            finish(.failure(NativeFailure(code: "CAMERA_DENIED", message: "Camera access is disabled. Allow SnapGet to use the camera in system settings and try again.")))
             return
         }
         do {
-            guard let camera = AVCaptureDevice.default(for: .video) else { throw NativeFailure(message: "此设备没有可用的相机。") }
+            guard let camera = AVCaptureDevice.default(for: .video) else { throw NativeFailure(message: "This device has no available camera.") }
             let input = try AVCaptureDeviceInput(device: camera)
             let output = AVCaptureMetadataOutput()
             capture.beginConfiguration()
             guard capture.canAddInput(input), capture.canAddOutput(output) else {
                 capture.commitConfiguration()
-                throw NativeFailure(message: "无法启动相机，请稍后重试。")
+                throw NativeFailure(message: "Could not start the camera. Try again later.")
             }
             capture.addInput(input)
             capture.addOutput(output)
@@ -79,7 +79,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         }
     }
 
-    @objc private func cancelScan() { finish(.failure(NativeFailure(code: "SCAN_CANCELED", message: "二维码扫描已取消。"))) }
+    @objc private func cancelScan() { finish(.failure(NativeFailure(code: "SCAN_CANCELED", message: "QR scan was canceled."))) }
 
     private func finish(_ result: Result<String, Error>) {
         guard let callback = completion else { return }

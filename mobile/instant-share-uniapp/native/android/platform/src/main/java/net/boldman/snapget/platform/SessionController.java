@@ -63,7 +63,7 @@ public final class SessionController {
             state.addProperty("id", id);
             state.addProperty("mode", mode);
             state.addProperty("phase", "connecting");
-            state.addProperty("name", text(endpoint, "name", "电脑"));
+            state.addProperty("name", text(endpoint, "name", "Computer"));
             state.addProperty("message", "");
             state.addProperty("completed", 0);
             state.addProperty("total", 0);
@@ -132,7 +132,7 @@ public final class SessionController {
                 update(current, state -> {
                     current.canceled = true;
                     state.addProperty("phase", "canceled");
-                    state.addProperty("message", "已取消；电脑可能已收到正在发送的内容，请核对后再发送。");
+                    state.addProperty("message", "The computer may already have received the item. Check before sending again.");
                     for (JsonElement raw : state.getAsJsonArray("items")) {
                         JsonObject item = raw.getAsJsonObject();
                         String status = text(item, "status", "");
@@ -164,18 +164,18 @@ public final class SessionController {
                     case "retryItem": retryItem(params); break;
                     case "finish": finish(params); break;
                     case "forget":
-                        if (flow != null && !terminal(flow)) throw new IllegalStateException("请先结束当前传输。");
+                        if (flow != null && !terminal(flow)) throw new IllegalStateException("Finish the current transfer first.");
                         trusts.remove(required(params, "deviceId"));
                         break;
                     case "dismiss":
                         if (flow != null && text(flow.payload, "id", "").equals(text(params, "id", ""))) {
-                            throw new IllegalStateException("请先结束当前传输。");
+                            throw new IllegalStateException("Finish the current transfer first.");
                         }
                         shares.dismiss(required(params, "id"));
                         break;
                     case "dismissLink": shares.dismissLink(required(params, "link")); break;
                     case "clearError": shares.clearError(); break;
-                    default: throw new IllegalArgumentException("未知原生方法：" + method);
+                    default: throw new IllegalArgumentException("Unknown native method: " + method);
                 }
                 publish();
                 success.accept(snapshot());
@@ -215,7 +215,7 @@ public final class SessionController {
                 return item.deepCopy();
             }
         }
-        throw new IllegalArgumentException("此项尚未接收完成。");
+        throw new IllegalArgumentException("This item is still being received.");
     }
 
     private synchronized void startDiscovery() {
@@ -272,30 +272,32 @@ public final class SessionController {
         } catch (java.io.IOException exception) {
             ensureCurrent(current);
             throw new ProtocolException(0, FeatureQueryClient.QUERY_FAILED,
-                text(current.endpoint, "name", "电脑") + "：无法确认电脑是否支持此功能，请检查连接后重试。");
+                "Could not check compatibility with " + text(current.endpoint, "name", "Computer") +
+                    ". Check the connection and try again.");
         }
         ensureCurrent(current);
         if (result.status == FeatureQueryClient.Status.UNSUPPORTED) {
             throw new ProtocolException(0, FeatureQueryClient.UNSUPPORTED,
-                text(current.endpoint, "name", "电脑") + "：这台电脑的 SnapGet 暂不支持接收普通文件，请更新电脑端软件后重试。");
+                text(current.endpoint, "name", "Computer") +
+                    " can’t receive this file type. Update SnapGet on the computer and try again.");
         }
         update(current, state -> state.addProperty("phase", "connecting"));
     }
 
     private void confirmPin(JsonObject params) throws Exception {
         Flow current = requireFlow(required(params, "flowId"));
-        if (!"pin".equals(text(current.state, "phase", ""))) throw new IllegalStateException("当前没有等待输入的 PIN。");
+        if (!"pin".equals(text(current.state, "phase", ""))) throw new IllegalStateException("No share is waiting for a PIN.");
         String pin = required(params, "pin");
-        if (!pin.matches("\\d{4}")) throw new IllegalArgumentException("请输入电脑上的四位 PIN。");
+        if (!pin.matches("\\d{4}")) throw new IllegalArgumentException("Enter the four-digit PIN shown on your computer.");
         current.peer = current.trust.confirm(pin);
         ensureCurrent(current);
-        trusts.save(text(current.endpoint, "name", "电脑"), text(current.endpoint, "id", ""), current.peer);
+        trusts.save(text(current.endpoint, "name", "Computer"), text(current.endpoint, "id", ""), current.peer);
         send(current);
     }
 
     private void retrySend(JsonObject params) throws Exception {
         Flow previous = requireFlow(required(params, "flowId"));
-        if (!"send".equals(previous.mode) || !terminal(previous)) throw new IllegalStateException("当前不能重新发送。");
+        if (!"send".equals(previous.mode) || !terminal(previous)) throw new IllegalStateException("This share cannot be sent again right now.");
         previous.canceled = true;
         if (previous.featureQuery != null) previous.featureQuery.close();
         if (previous.transfer != null) previous.transfer.close();
@@ -337,23 +339,23 @@ public final class SessionController {
         attachTransfer(current);
         JsonObject manifest = current.transfer.manifest();
         if (!"ok".equals(text(manifest, "status", "ok")) || !manifest.has("files")) {
-            throw new IllegalStateException("二维码已过期、已领取或已被电脑取消，请重新生成。");
+            throw new IllegalStateException("This QR code is no longer valid. Create a new share on your computer.");
         }
         JsonArray items = manifest.getAsJsonArray("files").deepCopy();
         if (items.isEmpty() || manifest.get("file_count").getAsInt() != items.size()) {
-            throw new IllegalStateException("电脑返回的清单无效。");
+            throw new IllegalStateException("The computer returned an invalid list of items.");
         }
         java.util.HashSet<Integer> indices = new java.util.HashSet<>();
         for (JsonElement raw : items) {
             JsonObject item = raw.getAsJsonObject();
             int index = item.get("index").getAsInt();
-            if (index < 0 || !indices.add(index)) throw new IllegalStateException("电脑返回的文件索引无效。");
+            if (index < 0 || !indices.add(index)) throw new IllegalStateException("The computer returned an invalid item index.");
             String type = required(item, "type");
             if (!java.util.Arrays.asList("file", "text", "html", "link").contains(type)) {
-                throw new IllegalStateException("电脑返回了未知内容类型。");
+                throw new IllegalStateException("The computer returned an unknown content type.");
             }
             if (!"file".equals(type) && (!item.has("content") || !item.get("content").isJsonPrimitive())) {
-                throw new IllegalStateException("电脑返回的内容无效。");
+                throw new IllegalStateException("The computer returned invalid content.");
             }
             item.addProperty("status", "pending");
             item.addProperty("completed", 0);
@@ -444,7 +446,7 @@ public final class SessionController {
             if (!file) {
                 byte[] content = text(item, "content", "").getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 if (!java.util.Arrays.equals(content, Files.readAllBytes(shares.file(handle).toPath()))) {
-                    throw new IllegalStateException("领取内容与清单不一致。");
+                    throw new IllegalStateException("The received content does not match the expected content.");
                 }
                 shares.remove(handle);
             }
@@ -464,7 +466,7 @@ public final class SessionController {
 
     private void retryItem(JsonObject params) throws Exception {
         Flow current = requireFlow(required(params, "flowId"));
-        if (current.canceled || !"receive".equals(current.mode)) throw new IllegalStateException("此会话不能重试。");
+        if (current.canceled || !"receive".equals(current.mode)) throw new IllegalStateException("This share cannot be retried.");
         int index = params.get("index").getAsInt();
         for (JsonElement raw : current.state.getAsJsonArray("items")) {
             JsonObject item = raw.getAsJsonObject();
@@ -475,7 +477,7 @@ public final class SessionController {
                 return;
             }
         }
-        throw new IllegalArgumentException("没有可重试的失败项。");
+        throw new IllegalArgumentException("No failed item can be retried.");
     }
 
     private void completeReceive(Flow current) throws Exception {
@@ -494,7 +496,7 @@ public final class SessionController {
 
     private synchronized void finish(JsonObject params) throws Exception {
         Flow current = requireFlow(required(params, "flowId"));
-        if (!terminal(current)) throw new IllegalStateException("请先取消或等待传输完成。");
+        if (!terminal(current)) throw new IllegalStateException("Wait for the transfer to finish or cancel it first.");
         current.canceled = true;
         if (current.featureQuery != null) current.featureQuery.close();
         if (current.transfer != null) current.transfer.close();
@@ -535,12 +537,12 @@ public final class SessionController {
     }
 
     private void requireIdle() {
-        if (flow != null) throw new IllegalStateException("请先完成并退出当前分享。");
+        if (flow != null) throw new IllegalStateException("Finish and close the current share first.");
     }
 
     private Flow requireFlow(String id) {
         Flow current = flow;
-        if (current == null || !current.id.equals(id)) throw new IllegalArgumentException("会话已结束。");
+        if (current == null || !current.id.equals(id)) throw new IllegalArgumentException("This session has ended.");
         return current;
     }
 
@@ -549,7 +551,7 @@ public final class SessionController {
             if (current.featureQuery != null) current.featureQuery.close();
             if (current.transfer != null) current.transfer.close();
             if (current.trust != null) current.trust.close();
-            throw new java.io.IOException("分享已取消。");
+            throw new java.io.IOException("Share canceled.");
         }
     }
 
@@ -563,7 +565,7 @@ public final class SessionController {
 
     private static void requireDelivered(JsonObject result) {
         if (!result.has("accepted") || !result.get("accepted").getAsBoolean()) {
-            throw new IllegalStateException("电脑未确认接收成功，请核对电脑结果。");
+            throw new IllegalStateException("The computer did not confirm receipt. Check whether it received the item.");
         }
     }
 
@@ -575,23 +577,23 @@ public final class SessionController {
 
     private static void validateEndpoint(JsonObject endpoint) {
         if (endpoint == null || !endpoint.has("hosts") || endpoint.getAsJsonArray("hosts").isEmpty()) {
-            throw new IllegalArgumentException("缺少电脑地址。");
+            throw new IllegalArgumentException("Missing computer address.");
         }
-        if (endpoint.getAsJsonArray("hosts").size() > 32) throw new IllegalArgumentException("电脑地址过多。");
+        if (endpoint.getAsJsonArray("hosts").size() > 32) throw new IllegalArgumentException("Too many computer addresses.");
         for (String host : hosts(endpoint)) {
             if (host.isEmpty() || host.length() > 256 || host.contains("/") || host.contains("@")) {
-                throw new IllegalArgumentException("无效电脑地址。");
+                throw new IllegalArgumentException("Invalid computer address.");
             }
         }
         for (String name : java.util.Arrays.asList("httpPort", "tlsPort")) {
             int port = endpoint.get(name).getAsInt();
-            if (port < 1 || port > 65535) throw new IllegalArgumentException("无效电脑端口。");
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid computer port.");
         }
     }
 
     public static String required(JsonObject object, String name) {
         String value = text(object, name, "");
-        if (value.isEmpty()) throw new IllegalArgumentException("缺少参数：" + name);
+        if (value.isEmpty()) throw new IllegalArgumentException("Missing parameter: " + name);
         return value;
     }
 

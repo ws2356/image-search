@@ -168,7 +168,7 @@ final class ProtocolIntegrationTests: XCTestCase {
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             let text = (try? await web.evaluateJavaScript("document.body.innerText")) as? String ?? ""
-            if text.contains("发送到电脑"), !text.contains("连接应用") { break }
+            if text.contains("Send to Computer"), !text.contains("Connect to App") { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         _ = try await controller.handle("stopDiscovery", params: [:])
@@ -182,23 +182,23 @@ final class ProtocolIntegrationTests: XCTestCase {
         }
         let selectionDisabled = try await web.evaluateJavaScript("""
             Array.from(document.querySelectorAll('button'))
-                .some(button => button.textContent.includes('选择内容') && button.disabled)
+                .some(button => button.textContent.includes('Choose Content') && button.disabled)
             """) as? Bool ?? false
         XCTAssertTrue(selectionDisabled)
-        _ = try await web.evaluateJavaScript("document.querySelector('button[aria-label=\"删除待发送内容\"]').click();")
+        _ = try await web.evaluateJavaScript("document.querySelector('button[aria-label=\"Remove Pending Item\"]').click();")
         let deleted = Date().addingTimeInterval(5)
         while Date() < deleted {
             if controller.shares.inbox.isEmpty,
                try await web.evaluateJavaScript("""
                    Array.from(document.querySelectorAll('button'))
-                       .some(button => button.textContent.includes('选择内容') && !button.disabled)
+                       .some(button => button.textContent.includes('Choose Content') && !button.disabled)
                    """) as? Bool == true { break }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertTrue(controller.shares.inbox.isEmpty, "The card's close button must dismiss native content")
         let canSelect = try await web.evaluateJavaScript("""
             Array.from(document.querySelectorAll('button'))
-                .some(button => button.textContent.includes('选择内容') && !button.disabled)
+                .some(button => button.textContent.includes('Choose Content') && !button.disabled)
             """) as? Bool ?? false
         XCTAssertTrue(canSelect, "Deleting content must re-enable selection")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -226,7 +226,7 @@ final class ProtocolIntegrationTests: XCTestCase {
             while Date() < ready {
                 enabled = try await web.evaluateJavaScript("""
                     Array.from(document.querySelectorAll('button'))
-                        .some(button => button.textContent.includes('发送到选中的电脑') && !button.disabled)
+                        .some(button => button.textContent.includes('Send to Selected Computer') && !button.disabled)
                     """) as? Bool ?? false
                 if enabled { break }
                 try await Task.sleep(nanoseconds: 50_000_000)
@@ -234,7 +234,7 @@ final class ProtocolIntegrationTests: XCTestCase {
             XCTAssertTrue(enabled, "Send button must become enabled for \(name)")
             _ = try await web.evaluateJavaScript("""
                 Array.from(document.querySelectorAll('button'))
-                    .find(button => button.textContent.includes('发送到选中的电脑')).click();
+                    .find(button => button.textContent.includes('Send to Selected Computer')).click();
                 """)
             let started = Date().addingTimeInterval(5)
             while controller.flow == nil && Date() < started {
@@ -277,7 +277,7 @@ final class ProtocolIntegrationTests: XCTestCase {
                 try await wait(controller, phases: ["partial"])
                 XCTAssertEqual(controller.flow?.items[0].status, "completed")
                 XCTAssertEqual(controller.flow?.items[1].status, "failed")
-                XCTAssertTrue(controller.flow?.items[1].error?.contains("过期") == true)
+                XCTAssertTrue(controller.flow?.items[1].error?.contains("The share expired") == true)
             }
             for item in controller.flow?.items ?? [] where item.type == "file" && item.status == "completed" {
                 let url = try controller.shares.file(XCTUnwrap(item.handle))

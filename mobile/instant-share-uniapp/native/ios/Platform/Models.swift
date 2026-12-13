@@ -13,7 +13,7 @@ struct NativeFailure: LocalizedError {
 struct Endpoint: Codable, Equatable {
     var id = ""
     var deviceId = ""
-    var name = "电脑"
+    var name = "Computer"
     var hosts: [String]
     var httpPort: Int
     var tlsPort: Int
@@ -26,7 +26,7 @@ struct Endpoint: Codable, Equatable {
               hosts.allSatisfy({ !$0.isEmpty && $0.count <= 256 &&
                   $0.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?#[] \r\n")) == nil }),
               (1...65535).contains(httpPort), (1...65535).contains(tlsPort) else {
-            throw NativeFailure(message: "电脑地址或端口无效。")
+            throw NativeFailure(message: "Invalid computer address or port.")
         }
     }
 
@@ -34,7 +34,7 @@ struct Endpoint: Codable, Equatable {
         guard url.scheme == "https", url.host?.lowercased() == "dl.boldman.net",
               url.path.lowercased() == "/share", url.user == nil, url.password == nil,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            throw NativeFailure(message: "无效的 SnapGet 分享链接。")
+            throw NativeFailure(message: "Invalid SnapGet share link.")
         }
         func value(_ name: String) -> String {
             components.queryItems?.first(where: { $0.name == name })?.value ?? ""
@@ -48,7 +48,7 @@ struct Endpoint: Codable, Equatable {
         endpoint.deviceId = value("did")
         try endpoint.validate()
         guard !value("sid").isEmpty, !value("opt").isEmpty else {
-            throw NativeFailure(message: "分享链接缺少领取信息。")
+            throw NativeFailure(message: "The share link is incomplete.")
         }
         return endpoint
     }
@@ -59,7 +59,7 @@ extension Endpoint {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decodeIfPresent(String.self, forKey: .id) ?? ""
         deviceId = try values.decodeIfPresent(String.self, forKey: .deviceId) ?? ""
-        name = try values.decodeIfPresent(String.self, forKey: .name) ?? "电脑"
+        name = try values.decodeIfPresent(String.self, forKey: .name) ?? "Computer"
         hosts = try values.decode([String].self, forKey: .hosts)
         httpPort = try values.decode(Int.self, forKey: .httpPort)
         tlsPort = try values.decode(Int.self, forKey: .tlsPort)
@@ -111,7 +111,7 @@ struct ReceivedItem: Codable {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let count = integer(json["file_count"]), count > 0,
               let entries = json["files"] as? [[String: Any]], Int64(entries.count) == count else {
-            throw NativeFailure(message: "电脑返回的清单无效。")
+            throw NativeFailure(message: "The computer returned an invalid list of items.")
         }
         var indices = Set<Int>()
         return try entries.map { entry in
@@ -121,10 +121,10 @@ struct ReceivedItem: Codable {
                   entry["filename"] == nil || entry["filename"] is String,
                   entry["content_type"] == nil || entry["content_type"] is String,
                   type == "file" ? entry["content"] == nil : entry["content"] is String else {
-                throw NativeFailure(message: "电脑返回的内容或索引无效。")
+                throw NativeFailure(message: "The computer returned invalid content or an invalid item index.")
             }
             guard let size = entry["size_bytes"] == nil ? 0 : integer(entry["size_bytes"]), size >= 0 else {
-                throw NativeFailure(message: "电脑返回的文件大小无效。")
+                throw NativeFailure(message: "The computer reported an invalid file size.")
             }
             return ReceivedItem(index: index, type: type,
                 filename: entry["filename"] as? String ?? "",
@@ -179,7 +179,7 @@ func decode<T: Decodable>(_ type: T.Type, from object: Any) throws -> T {
 
 func required(_ params: [String: Any], _ name: String) throws -> String {
     guard let value = params[name] as? String, !value.isEmpty else {
-        throw NativeFailure(message: "缺少参数：\(name)")
+        throw NativeFailure(message: "Missing parameter: \(name)")
     }
     return value
 }

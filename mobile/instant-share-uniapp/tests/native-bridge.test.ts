@@ -47,7 +47,7 @@ describe("native bridge lifecycle", () => {
   it("rejects a timed-out request and ignores its late response", async () => {
     const bridge = new NativeBridge();
     const pending = bridge.request("status");
-    const rejection = expect(pending).rejects.toThrow("原生请求超时");
+    const rejection = expect(pending).rejects.toThrow("The app did not respond in time.");
     vi.advanceTimersByTime(30_000);
     await rejection;
     window.SnapGetReceive!({ version: 1, id: sent[0].id, ok: true, result: "late" });
@@ -57,10 +57,10 @@ describe("native bridge lifecycle", () => {
   it("rejects pending and new requests when disposed", async () => {
     const bridge = new NativeBridge();
     const pending = bridge.request("status");
-    const rejection = expect(pending).rejects.toThrow("页面已关闭");
+    const rejection = expect(pending).rejects.toThrow("This page has closed.");
     bridge.dispose();
     await rejection;
-    await expect(bridge.request("status")).rejects.toThrow("页面已关闭");
+    await expect(bridge.request("status")).rejects.toThrow("This page has closed.");
     expect(window.SnapGetReceive).toBeUndefined();
   });
 
@@ -90,7 +90,7 @@ describe("native bridge lifecycle", () => {
   it("reports an unavailable browser instead of returning native success", async () => {
     delete window.uni;
     const bridge = new NativeBridge();
-    await expect(bridge.request("status")).rejects.toThrow("请在 SnapGet App 内");
+    await expect(bridge.request("status")).rejects.toThrow("Open SnapGet to use this feature.");
     bridge.dispose();
   });
 

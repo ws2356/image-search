@@ -33,7 +33,7 @@ final class TrustRepository {
         peers = try await identity.loadAllPeerCertificates().compactMap { certificate in
             guard let id = certificate.deviceUUIDFromExtension(KeychainAppIdentityProvider.deviceIdOID) else { return nil }
             certificates[id] = certificate
-            return Peer(deviceId: id, name: certificate.commonName ?? "电脑", endpointId: endpoints[id] ?? "")
+            return Peer(deviceId: id, name: certificate.commonName ?? "Computer", endpointId: endpoints[id] ?? "")
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -50,7 +50,7 @@ final class TrustRepository {
         guard let data = Data(base64Encoded: raw), let certificate = SecCertificateCreateWithData(nil, data as CFData),
               let id = certificate.deviceUUIDFromExtension(KeychainAppIdentityProvider.deviceIdOID),
               endpoint.deviceId.isEmpty || endpoint.deviceId == id else {
-            throw NativeFailure(message: "电脑证书或设备标识不匹配。")
+            throw NativeFailure(message: "The computer’s certificate or device ID does not match.")
         }
         try await identity.importPeerCertificate(certificate)
         if !endpoint.id.isEmpty {
@@ -64,7 +64,7 @@ final class TrustRepository {
 
     func forget(_ id: String) async throws {
         guard let certificate = certificates[id], let hash = certificate.publicKeyHash else {
-            throw NativeFailure(message: "找不到这台已信任的电脑。")
+            throw NativeFailure(message: "Could not find this trusted computer.")
         }
         try await identity.deletePeerCertificate(forPubkeyHash: hash)
         var endpoints = defaults.dictionary(forKey: "snapget.uniapp.endpoints") as? [String: String] ?? [:]

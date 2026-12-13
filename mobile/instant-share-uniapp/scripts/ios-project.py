@@ -60,9 +60,9 @@ shared_info = {
     "ITSAppUsesNonExemptEncryption": False,
     "SharedKeychainAccessGroup": "$(AppIdentifierPrefix)net.boldman.common",
     "NSBonjourServices": ["_instantshare._tcp"],
-    "NSLocalNetworkUsageDescription": "发现并连接局域网中的 SnapGet 电脑，直接传输分享内容。",
-    "NSCameraUsageDescription": "扫描电脑上的 SnapGet 分享二维码。",
-    "NSPhotoLibraryAddUsageDescription": "将收到的图片保存到照片图库。",
+    "NSLocalNetworkUsageDescription": "Find nearby computers running SnapGet and share directly over your local network.",
+    "NSCameraUsageDescription": "Scan SnapGet QR codes shown on your computer.",
+    "NSPhotoLibraryAddUsageDescription": "Save received images to your photo library.",
     "NSAppTransportSecurity": {
         "NSAllowsLocalNetworking": True,
         # Direct IPv4/IPv6 HTTP pairing is protected by the short-secret envelope.
@@ -232,7 +232,7 @@ add("project", "PBXProject", attributes={"BuildIndependentTargetsInParallel": "Y
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator", "SUPPORTS_MACCATALYST": "NO",
     }, project_config=True),
     compatibilityVersion="Xcode 14.0", developmentRegion="en", hasScannedForEncodings=0,
-    knownRegions=["en", "zh-Hans", "Base"], mainGroup=main_group, packageReferences=[package],
+    knownRegions=["en", "Base"], mainGroup=main_group, packageReferences=[package],
     productRefGroup=products_group, projectDirPath="", projectRoot="", targets=targets)
 destination = native / "SnapGet.xcodeproj"
 destination.mkdir(parents=True, exist_ok=True)

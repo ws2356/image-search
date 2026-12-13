@@ -66,12 +66,12 @@ export default {
           this.reply(request.id, true, {
             available: false,
             platform: uni.getSystemInfoSync().platform,
-            message: "当前安装包未包含 SnapGet 原生插件，请安装项目生成的安装包。",
+            message: "Install the SnapGet app to use native sharing.",
           });
         } else if (request.method === "scanShareLink") {
           if (this.scanning) {
             this.reply(request.id, false, {
-              code: "SCAN_BUSY", message: "请先结束当前二维码扫描。",
+              code: "SCAN_BUSY", message: "Finish the current QR scan first.",
             });
             continue;
           }
@@ -80,7 +80,7 @@ export default {
         } else {
           this.reply(request.id, false, {
             code: "UNAVAILABLE",
-            message: "原生传输模块尚未接入。",
+            message: "Native transfers are unavailable.",
           });
         }
       }
@@ -97,7 +97,7 @@ export default {
             this.scanning = false;
             this.reply(id, false, {
               code: "CAMERA_DENIED",
-              message: "相机权限未开启。请在系统设置中允许 SnapGet 使用相机后重试。",
+              message: "Camera access is disabled. Allow SnapGet to use the camera in system settings and try again.",
             });
             return;
           }
@@ -108,13 +108,13 @@ export default {
           success: (result) => this.reply(id, true, { text: result.result }),
           fail: () => this.reply(id, false, {
             code: "SCAN_FAILED",
-            message: "二维码扫描已取消或无法启动。",
+            message: "QR scan was canceled or could not start.",
           }),
           complete: () => { this.scanning = false; },
         });
       } catch {
         this.scanning = false;
-        this.reply(id, false, { code: "SCAN_FAILED", message: "无法启动相机，请检查相机权限后重试。" });
+        this.reply(id, false, { code: "SCAN_FAILED", message: "Could not start the camera. Check camera permissions and try again." });
       }
     },
     reply(id, ok, value) {

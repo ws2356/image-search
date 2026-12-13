@@ -236,8 +236,7 @@ public final class TrustSessionClient implements AutoCloseable {
             requireOpen();
             if (status != expectedStatus) {
                 String code = response.has("error_code") ? stringField(response, "error_code") : "HTTP_REQUEST_FAILED";
-                String message = response.has("message") ? stringField(response, "message") : "PC request failed";
-                throw new ProtocolException(status, code, message);
+                throw new ProtocolException(status, code);
             }
             return response;
         } finally {

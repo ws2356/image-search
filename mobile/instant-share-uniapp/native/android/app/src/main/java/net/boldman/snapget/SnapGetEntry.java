@@ -48,7 +48,7 @@ public final class SnapGetEntry extends Activity {
 
     private void fail(Exception exception) {
         runOnUiThread(() -> {
-            Toast.makeText(this, "无法初始化 SnapGet：" + exception.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Could not start SnapGet: " + exception.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         });
     }

@@ -95,11 +95,11 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
     }
 
     private func dispatch(_ method: String, params: [String: Any]) async throws -> Any {
-        guard let controller else { throw NativeFailure(message: startupError ?? "原生模块无法初始化。") }
-        if method == "status" { return ["available": true, "platform": "ios", "message": "iOS 原生能力已连接。"] }
+        guard let controller else { throw NativeFailure(message: startupError ?? "Could not start native sharing.") }
+        if method == "status" { return ["available": true, "platform": "ios", "message": "iOS sharing is connected."] }
         if method == "setOverlayOpen" { return [:] }
         if method == "scanShareLink" {
-            guard !scanning, presentedViewController == nil else { throw NativeFailure(message: "请先结束当前扫描或内容选择。") }
+            guard !scanning, presentedViewController == nil else { throw NativeFailure(message: "Finish scanning or choosing content first.") }
             scanning = true
             defer { scanning = false }
             let text = try await withCheckedThrowingContinuation { continuation in
@@ -111,7 +111,7 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
         }
         if method == "selectContent" {
             guard controller.shares.inbox.isEmpty else {
-                throw NativeFailure(message: "请先删除当前待发送内容，再选择其他内容。")
+                throw NativeFailure(message: "Remove the pending item before choosing another.")
             }
             let content = try await picker.select(required(params, "source"))
             try controller.accept(content)
@@ -121,24 +121,24 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
             let value = try required(params, "url")
             guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
                   url.host != nil, url.user == nil, url.password == nil, let externalOpen else {
-                throw NativeFailure(message: "仅支持打开 HTTP 或 HTTPS 链接。")
+                throw NativeFailure(message: "Only HTTP and HTTPS links can be opened.")
             }
             let opened = await withCheckedContinuation { continuation in
                 externalOpen(url) { continuation.resume(returning: $0) }
             }
-            guard opened else { throw NativeFailure(message: "无法打开链接，请复制后在浏览器中打开。") }
+            guard opened else { throw NativeFailure(message: "Could not open the link. Copy it and open it in your browser.") }
             return [:]
         }
         if ["copyItem", "shareItem", "previewItem"].contains(method) {
             let item = try controller.completedItem(params)
             if method == "previewItem" {
                 guard item.type == "file", item.content_type.hasPrefix("image/"), let handle = item.handle else {
-                    throw NativeFailure(message: "此类型不能在应用内预览。")
+                    throw NativeFailure(message: "This type cannot be previewed in SnapGet.")
                 }
                 return ["url": try controller.shares.preview(handle)]
             }
             if method == "copyItem" {
-                guard item.type != "file" else { throw NativeFailure(message: "文件请使用系统分享。") }
+                guard item.type != "file" else { throw NativeFailure(message: "Use the system share sheet for files.") }
                 if item.type == "html" {
                     let html = Data((item.content ?? "").utf8)
                     let plain = (try? NSAttributedString(data: html,
@@ -147,7 +147,7 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
                     UIPasteboard.general.setItems([[UTType.html.identifier: html, UTType.utf8PlainText.identifier: plain]])
                 } else { UIPasteboard.general.string = item.content ?? "" }
             } else {
-                guard presentedViewController == nil else { throw NativeFailure(message: "请先关闭当前分享面板。") }
+                guard presentedViewController == nil else { throw NativeFailure(message: "Close the current share sheet first.") }
                 let content: Any
                 if item.type == "file", let handle = item.handle { content = try controller.shares.file(handle) }
                 else if item.type == "html" {

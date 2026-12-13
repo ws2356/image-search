@@ -12,7 +12,7 @@ final class ShareViewController: UIViewController {
         super.viewDidLoad()
         isModalInPresentation = true
         let close = UIButton(type: .system)
-        close.setTitle("关闭", for: .normal)
+        close.setTitle("Close", for: .normal)
         close.addTarget(self, action: #selector(closeShare), for: .touchUpInside)
         close.translatesAutoresizingMaskIntoConstraints = false
         view.backgroundColor = .systemBackground
@@ -55,9 +55,9 @@ final class ShareViewController: UIViewController {
 
     @objc private func closeShare() {
         if let flow = child?.controller?.flow, !flow.terminal {
-            let alert = UIAlertController(title: "取消当前分享？", message: "电脑可能已收到正在发送的内容，重新发送前请先核对。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "继续保留", style: .cancel))
-            alert.addAction(UIAlertAction(title: "取消分享并关闭", style: .destructive) { [weak self] _ in
+            let alert = UIAlertController(title: "Cancel this share?", message: "The computer may already have received the item. Check before sending again.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Keep Sharing", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Cancel Share and Close", style: .destructive) { [weak self] _ in
                 Task { @MainActor in
                     _ = try? await self?.child?.controller?.handle("cancel", params: ["flowId": flow.id])
                     self?.complete()

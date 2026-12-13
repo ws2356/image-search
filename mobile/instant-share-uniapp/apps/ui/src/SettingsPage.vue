@@ -12,19 +12,19 @@ defineEmits<{ back: []; forget: [deviceId: string] }>();
 </script>
 
 <template>
-  <section aria-label="设置">
+  <section aria-label="Settings">
     <header class="settings-heading">
-      <VanButton plain icon="arrow-left" @click="$emit('back')">返回</VanButton>
-      <h1>设置</h1>
+      <VanButton plain icon="arrow-left" @click="$emit('back')">Back</VanButton>
+      <h1>Settings</h1>
     </header>
-    <section class="card" aria-label="信任设备">
-      <div class="search-heading"><h2>已信任的电脑</h2><VanTag plain>{{ peers.length }} 台</VanTag></div>
-      <p v-if="!peers.length" class="muted">首次发送时输入电脑显示的 PIN，之后可免输 PIN 分享。</p>
+    <section class="card" aria-label="Trusted Computers">
+      <div class="search-heading"><h2>Trusted Computers</h2><VanTag plain>{{ peers.length }}</VanTag></div>
+      <p v-if="!peers.length" class="muted">Enter the PIN shown on the computer the first time you send. Future shares to that computer skip the PIN.</p>
       <article v-for="peer in peers" :key="peer.deviceId" class="peer">
         <div class="item-heading"><span class="file-icon" aria-hidden="true"><VanIcon name="desktop-o" /></span><div class="item-title"><h3>{{ peer.name }}</h3><p class="mono muted">{{ peer.deviceId }}</p></div></div>
-        <VanButton size="small" plain type="danger" :disabled="busy" @click="$emit('forget', peer.deviceId)">删除本地信任</VanButton>
+        <VanButton size="small" plain type="danger" :disabled="busy" @click="$emit('forget', peer.deviceId)">Forget Computer</VanButton>
       </article>
-      <p v-if="peers.length" class="muted footnote">删除后，下次向这台电脑发送时需要重新验证 PIN。</p>
+      <p v-if="peers.length" class="muted footnote">If you forget a computer, you’ll need its PIN the next time you send to it.</p>
     </section>
   </section>
 </template>

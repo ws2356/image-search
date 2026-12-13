@@ -62,13 +62,13 @@ export class NativeBridge {
     params: Record<string, unknown> = {},
     timeoutMs = 30_000,
   ): Promise<Result> {
-    if (this.disposed) return Promise.reject(new Error("页面已关闭"));
-    if (!window.uni) return Promise.reject(new Error("请在 SnapGet App 内使用此功能；浏览器仅用于界面开发。"));
+    if (this.disposed) return Promise.reject(new Error("This page has closed."));
+    if (!window.uni) return Promise.reject(new Error("Open SnapGet to use this feature."));
     const id = `${this.pageId}-${++this.requestSequence}`;
     return new Promise<Result>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error("原生请求超时"));
+        reject(new Error("The app did not respond in time."));
       }, timeoutMs);
       this.pending.set(id, { resolve: (value) => resolve(value as Result), reject, timer });
       try {
@@ -86,7 +86,7 @@ export class NativeBridge {
     this.disposed = true;
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
-      request.reject(new Error("页面已关闭"));
+      request.reject(new Error("This page has closed."));
     }
     this.pending.clear();
     this.listeners.clear();

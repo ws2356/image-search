@@ -17,11 +17,11 @@ final class OfflineHostTests: XCTestCase {
         var text = ""
         while Date() < deadline {
             text = (try? await webView.evaluateJavaScript("document.body.innerText")) as? String ?? ""
-            if text.contains("发送到电脑"), !text.contains("连接应用") { break }
+            if text.contains("Send to Computer"), !text.contains("Connect to App") { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTAssertTrue(text.contains("发送到电脑"), text)
-        XCTAssertFalse(text.contains("连接应用"), text)
+        XCTAssertTrue(text.contains("Send to Computer"), text)
+        XCTAssertFalse(text.contains("Connect to App"), text)
         let bridge = try await webView.evaluateJavaScript("typeof window.SnapGetReceive")
         XCTAssertEqual(bridge as? String, "function")
     }

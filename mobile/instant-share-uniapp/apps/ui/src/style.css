@@ -18,7 +18,7 @@ p + p { margin-top: var(--sg-space-2); }
 .settings-button { width: 44px; min-width: 44px; padding: 0; border: 0; background: transparent; color: var(--sg-text); font-size: var(--sg-text-title); }
 .settings-heading { display: flex; align-items: center; gap: var(--sg-space-4); padding: var(--sg-space-4) 0 var(--sg-space-5); }
 .settings-heading h1 { font-size: var(--sg-text-title); letter-spacing: normal; }
-.brand-mark { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: var(--sg-radius-small); background: var(--sg-primary); color: var(--sg-surface); font-size: var(--sg-text-display); }
+.brand-mark { display: block; flex-shrink: 0; }
 .card { background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: var(--sg-radius-card); padding: var(--sg-space-5); margin-bottom: var(--sg-space-4); box-shadow: var(--sg-shadow); }
 .card > .van-button--block { margin-top: var(--sg-space-4); }
 .muted, .empty-state { color: var(--sg-muted); }
