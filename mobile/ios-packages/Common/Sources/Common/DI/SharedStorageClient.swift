@@ -2,10 +2,11 @@
 //  SharedStorageClient.swift
 //  Common
 //
-//  TCA dependency client wrapping SharedStorageProvider for SnapGet session state.
+//  Dependency client wrapping SharedStorageProvider for SnapGet session state.
 //
 
-import ComposableArchitecture
+import Dependencies
+import DependenciesMacros
 import Foundation
 import Factory
 
