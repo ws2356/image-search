@@ -170,6 +170,7 @@ public final class ShareStore {
     public synchronized String allocate(String filename) throws Exception {
         String handle = UUID.randomUUID().toString();
         String safeName = filename == null ? "file" : filename.replaceAll("[^\\p{L}\\p{N}._ -]", "_");
+        safeName = safeName.replaceFirst("^\\.+", "");
         if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) safeName = "file";
         if (safeName.length() > 120) safeName = safeName.substring(safeName.length() - 120);
         File folder = new File(directory, handle);
