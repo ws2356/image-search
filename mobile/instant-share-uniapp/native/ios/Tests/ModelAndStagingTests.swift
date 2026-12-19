@@ -87,6 +87,22 @@ final class ModelAndStagingTests: XCTestCase {
     }
 
     @MainActor
+    func testStagedFilenameDoesNotStartWithDot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try ShareStore(root: root)
+        let source = root.appendingPathComponent(".hidden.txt")
+        try Data("hidden".utf8).write(to: source)
+
+        try store.accept([InstantSharePayloadEnvelope(payloadType: .file, textContent: nil,
+            fileURL: source, filename: ".hidden.txt", contentType: "text/plain", fileSizeBytes: nil)])
+
+        let file = try XCTUnwrap(store.inbox.first?.files?.first)
+        XCTAssertEqual(file.filename, "hidden.txt")
+        XCTAssertFalse(try store.file(file.handle).lastPathComponent.hasPrefix("."))
+    }
+
+    @MainActor
     func testSecondItemIsRejectedUntilPendingContentIsDismissed() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

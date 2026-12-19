@@ -30,7 +30,8 @@ final class ShareStore {
         let handle = UUID().uuidString
         let folder = root.appendingPathComponent(handle, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let safeName = URL(fileURLWithPath: filename).lastPathComponent
+        let sourceName = URL(fileURLWithPath: filename).lastPathComponent
+        let safeName = String(sourceName.drop(while: { $0 == "." }))
         let url = folder.appendingPathComponent(safeName.isEmpty || [".", "..", "/"].contains(safeName) ? "file" : safeName)
         files[handle] = url
         return (handle, url)
