@@ -14,7 +14,7 @@ setup_process_env()
 
 from pc_common.telemetry.desktop_telemetry import init_desktop_telemetry
 
-_WEBUI_DIST = Path(__file__).resolve().parent.parent / "webui" / "dist"
+_WEBUI_DIST = Path(__file__).resolve().parents[2] / "webui" / "dist"
 
 
 def default_static_dir() -> str | None:

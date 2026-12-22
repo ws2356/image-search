@@ -129,7 +129,7 @@ fi
 
 echo "Running WebUI tests..."
 if ! (
-  cd "$this_dir/../webui"
+  cd "$this_dir/../../webui"
   webui_package_manager="$(node -p "require('./package.json').packageManager")"
   npm exec --yes "--package=$webui_package_manager" -- pnpm test
 ); then

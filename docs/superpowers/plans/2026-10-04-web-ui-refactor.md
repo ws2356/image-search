@@ -12,7 +12,7 @@
 
 - `[x]` 表示对应实现/测试产物已核对,或已有对应提交;Commit 勾选仅确认提交存在,不代表整个 Task 已通过验收。
 - 测试编写步骤按现存测试覆盖勾选;单独的 `→ FAIL` 步骤没有可核验的历史运行记录,保留未勾选,不表示当前测试失败。
-- 已运行 `pnpm -C dt_image_search/webui test`(41/41 通过)与 `pnpm -C dt_image_search/webui build`(含 `vue-tsc --noEmit`,成功)。
+- 已运行 `pnpm -C webui test`(41/41 通过)与 `pnpm -C webui build`(含 `vue-tsc --noEmit`,成功)。
 - Python 专项测试通过按仓库脚本逐文件运行同一测试文件的结果确认,未逐条重放计划中的 pytest 命令。
 - `uv run --frozen bash dt_image_search/scripts/run_tests.sh` 退出码为 0:68 个测试文件、517 个用例通过(含 2 个跳过);快照测试因未安装 `pytest-qt` 被跳过。已补齐 `test_pyinstaller_spec_paths.py` 并将 macOS 菜单测试纳入脚本。
 - Task 1 Step 5 的整目录 pytest 仍未全绿:既有测试在模块级安装 `sys.modules` stub,同进程收集会相互污染;逐文件隔离执行还发现未纳入脚本的旧测试失配,包括 `test_appx_manifest.py` 仍断言 `DTImageSearch.exe`、`test_instant_share_mini_window.py` 导入已删除的 `_phase_message`、`test_instant_share_qr_trigger.py` 依赖旧 `handle_claim`/image 协议,以及 `test_instant_share_trust_endpoints.py` 依赖旧 PIN/路由契约。未为本次主 UI 重构修改这些既有分享协议测试。
@@ -224,11 +224,11 @@
 ### Task 9: webui 脚手架(pnpm + Vite + Vue3 + Pinia + Vitest)
 
 **Files:**
-- Create: `dt_image_search/webui/`(`package.json`、`vite.config.ts`、`tsconfig.json`、`index.html`、`src/main.ts`、`src/App.vue`、`src/router/index.ts`)
-- Create: `dt_image_search/webui/src/styles/tokens.css`(design token:语义变量 `--dts-color-*`/`--dts-space-*`/`--dts-font-*`/`--dts-radius-*`,并在 `:root` 映射到 Element Plus 主题变量 `--el-color-primary`、`--el-bg-color` 等)
-- Create: `dt_image_search/webui/.gitignore`(`node_modules/`、`dist/`)
+- Create: `webui/`(`package.json`、`vite.config.ts`、`tsconfig.json`、`index.html`、`src/main.ts`、`src/App.vue`、`src/router/index.ts`)
+- Create: `webui/src/styles/tokens.css`(design token:语义变量 `--dts-color-*`/`--dts-space-*`/`--dts-font-*`/`--dts-radius-*`,并在 `:root` 映射到 Element Plus 主题变量 `--el-color-primary`、`--el-bg-color` 等)
+- Create: `webui/.gitignore`(`node_modules/`、`dist/`)
 - Modify: `dt_image_search/index_server/app.py`:`--static-dir` 缺省指向 `webui/dist`(存在时)
-- Test: `dt_image_search/webui/tests/smoke.spec.ts`、`tests/tokens.spec.ts`
+- Test: `webui/tests/smoke.spec.ts`、`tests/tokens.spec.ts`
 
 **Interfaces:**
 - Produces: `pnpm -C webui dev`(开发,vite proxy 将业务前缀 `/folders|/search|/browse|/status|/events|/thumb|/file` 转发到 `http://127.0.0.1:<DTS_DEV_PORT>`,token 从 `VITE_DTS_TOKEN` 读)、`pnpm -C webui build`(产出 `webui/dist`)、`pnpm -C webui test`(vitest)。路由:`/`(浏览)、`/search`、`/settings`、`/viewer/:fileId`(createWebHistory)。
@@ -246,8 +246,8 @@
 ### Task 10: webui API client(带 token)
 
 **Files:**
-- Create: `dt_image_search/webui/src/api/client.ts`、`src/api/types.ts`、`src/auth/token.ts`
-- Test: `dt_image_search/webui/tests/api-client.spec.ts`
+- Create: `webui/src/api/client.ts`、`src/api/types.ts`、`src/auth/token.ts`
+- Test: `webui/tests/api-client.spec.ts`
 
 **Interfaces:**
 - Consumes: Task 5/6 的 HTTP 契约(路径、query、响应形状、错误码 401/404/503)。
@@ -264,8 +264,8 @@
 ### Task 11: webui 搜索页 + 浏览页
 
 **Files:**
-- Create: `dt_image_search/webui/src/stores/search.ts`、`src/stores/folders.ts`、`src/views/SearchView.vue`、`src/views/BrowseView.vue`、`src/components/ImageGrid.vue`、`src/components/FolderTree.vue`、`src/components/AddFolderButton.vue`
-- Test: `dt_image_search/webui/tests/search-store.spec.ts`、`tests/folders-store.spec.ts`
+- Create: `webui/src/stores/search.ts`、`src/stores/folders.ts`、`src/views/SearchView.vue`、`src/views/BrowseView.vue`、`src/components/ImageGrid.vue`、`src/components/FolderTree.vue`、`src/components/AddFolderButton.vue`
+- Test: `webui/tests/search-store.spec.ts`、`tests/folders-store.spec.ts`
 
 **Interfaces:**
 - Consumes: Task 10 client;Task 7 事件名(`fs_changed` 触发 browse 重拉、`status_message` 显示横幅)。
@@ -285,8 +285,8 @@
 ### Task 12: webui 实时事件(WS store)+ 图片查看器 + 设置页
 
 **Files:**
-- Create: `dt_image_search/webui/src/stores/events.ts`、`src/views/ViewerView.vue`、`src/views/SettingsView.vue`、`src/components/StatusBanner.vue`
-- Test: `dt_image_search/webui/tests/events-store.spec.ts`
+- Create: `webui/src/stores/events.ts`、`src/views/ViewerView.vue`、`src/views/SettingsView.vue`、`src/components/StatusBanner.vue`
+- Test: `webui/tests/events-store.spec.ts`
 
 **Interfaces:**
 - Consumes: Task 7 WS 契约(`{"event","data"}`;`?auth=` query);Task 10 `fileUrl/getStatus`。
@@ -315,7 +315,7 @@
 - [x] **Step 1: 写失败测试** — ShellApi:fake `webview` 模块下 pick_folder 返回选中/None;reveal 按平台映射正确命令(monkeypatch subprocess)。ServerProcess:fake Popen,READY 行解析、崩溃重启一次后不再无限重启。
 - [ ] **Step 2:** pytest → FAIL。
 - [x] **Step 3:** 实现四个模块。
-- [ ] **Step 4:** pytest PASS;`uv run bash dt_image_search/scripts/run_tests.sh` 全绿;手动冒烟:`uv run python -m dt_image_search.shell --static-dir dt_image_search/webui/dist` 能选目录→建索引→搜索→查看(记录进 PR 描述)。
+- [ ] **Step 4:** pytest PASS;`uv run bash dt_image_search/scripts/run_tests.sh` 全绿;手动冒烟:`uv run python -m dt_image_search.shell --static-dir webui/dist` 能选目录→建索引→搜索→查看(记录进 PR 描述)。
 - [x] **Step 5: Commit** `feat: pywebview shell with tray and server process management`
 
 > 核对:已补 `shell/__main__.py` 和 macOS 菜单装配;About/Quit 由 pywebview 的 Cocoa 原生菜单提供,“显示窗口”恢复并显示窗口。服务管理补齐 READY 校验、退出等待及停止/重启并发保护;窗口关闭会清理 sidecar。Step 4 的专项测试、仓库脚本与打包 HTTP 冒烟已通过,但原生目录选择、查看器导航等完整 GUI 清单尚未人工验收,因此整步保留未勾选。

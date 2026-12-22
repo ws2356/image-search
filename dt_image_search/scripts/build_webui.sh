@@ -7,7 +7,7 @@ if [[ "$this_file" != /* ]]; then
     this_file="$(pwd)/$this_file"
 fi
 this_dir="$(dirname "$this_file")"
-webui_dir="$(cd "$this_dir/../webui" && pwd)"
+webui_dir="$(cd "$this_dir/../../webui" && pwd)"
 
 # node lives under nvm in non-interactive shells; source it when available.
 if [ -f "$HOME/.nvm/nvm.sh" ] && ! command -v node >/dev/null 2>&1; then

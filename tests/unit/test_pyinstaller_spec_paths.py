@@ -105,7 +105,7 @@ class TestMainBundleContract(unittest.TestCase):
             source for source, target in self.analysis.datas if target == "webui/dist"
         ]
         self.assertEqual(len(static_sources), 1)
-        self.assertEqual((SPEC.parent / static_sources[0]).name, "dist")
+        self.assertEqual((SPEC.parent / static_sources[0]).resolve(), REPO_ROOT / "webui" / "dist")
         self.assertTrue((SPEC.parent / static_sources[0]).parent.joinpath("package.json").is_file())
 
 
@@ -160,6 +160,16 @@ class TestSnapGetBundleContract(unittest.TestCase):
                 options = bundle.call_args.kwargs
                 self.assertEqual(options["name"], app_name + ".app")
                 self.assertEqual(options["info_plist"]["CFBundleExecutable"], app_name)
+                static_sources = [
+                    source for source, target in spec_globals["a"].datas if target == "webui/dist"
+                ]
+                if build_type == "prod":
+                    self.assertEqual(len(static_sources), 1)
+                    self.assertEqual(
+                        (spec.parent / static_sources[0]).resolve(), REPO_ROOT / "webui" / "dist"
+                    )
+                else:
+                    self.assertEqual(static_sources, [])
 
 
 if __name__ == "__main__":

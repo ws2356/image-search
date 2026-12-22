@@ -12,7 +12,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_all, copy_metada
 sys.path.insert(0, os.path.abspath("."))
 datas = collect_data_files("dt_image_search.model")
 # The web UI build (Vue3) is hosted by the index server from inside the bundle.
-datas += [("webui/dist", "webui/dist")]
+datas += [("../webui/dist", "webui/dist")]
 platform_resource_includes = [
     "resources/ios_bitten_apple_gray.png",
     "resources/icon.png",

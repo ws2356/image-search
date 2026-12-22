@@ -35,7 +35,7 @@ def frontend_url() -> str:
         if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("SNAPGET_WEBUI_URL must be a loopback HTTP Vite URL.")
         return f"{dev_url.rstrip('/')}/snapget.html"
-    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1] / "dt_image_search"))
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
     page = root / "webui" / "dist" / "snapget.html"
     if not page.is_file():
         raise FileNotFoundError("Build the desktop WebUI first: bash dt_image_search/scripts/build_webui.sh")

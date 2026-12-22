@@ -4,7 +4,7 @@ SnapGet receives text, images, and ordinary files from mobile devices and expose
 through the macOS Share Extension and a QR code. The Python runtime owns trust,
 networking, session state, delivery, and native actions. Its windows use
 **pywebview + Vue 3 + Element Plus**, sharing AuSearch's exact frontend dependency
-versions, Vite build, and design tokens in `dt_image_search/webui`.
+versions, Vite build, and design tokens in `webui`.
 
 ## Run
 
@@ -33,7 +33,7 @@ Optional flags:
 For frontend development, start Vite, then launch the dev receiver:
 
 ```bash
-pnpm -C dt_image_search/webui dev:snapget
+pnpm -C webui dev:snapget
 # In another terminal:
 DTIS_BUILD_TYPE=dev \
   uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
@@ -63,7 +63,7 @@ remain separate from AuSearch.
 | `qr_trigger_handler.py` | Outgoing stash, trust credentials, retrieval, cancellation, and expiry |
 | `qr_trigger_mini_window.py`, `qr_trigger_mini_window_factory.py` | Outgoing QR view models and callback ownership |
 | `webview_window.py` | Native window lifecycle, narrow JS API, and automatic close timers |
-| `dt_image_search/webui/src/snapget/` | Vue presentation, bridge lifecycle, and Element Plus controls |
+| `webui/src/snapget/` | Vue presentation, bridge lifecycle, and Element Plus controls |
 
 The native GUI loop runs on the main thread; network services and JS bridge calls
 run on workers. Python view models use locks. Each page requests its complete
@@ -173,7 +173,7 @@ bash dt_image_search/scripts/build_pyinstaller.sh --product snapget
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 IS_TESTING=true uv run --frozen python -m pytest \
   tests/unit/test_instant_share_mini_window.py tests/unit/test_snapget_shell.py \
   tests/unit/test_instant_share_mdns_bootstrap.py
-pnpm -C dt_image_search/webui test
+pnpm -C webui test
 bash dt_image_search/scripts/run_snapshot_tests.sh
 # Update the semantic screen snapshots after an intentional UI change:
 bash dt_image_search/scripts/run_snapshot_tests.sh --record

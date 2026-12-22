@@ -1,15 +1,17 @@
-# AuSearch Web UI
+# AuSearch / SnapGet Web UI
 
-Vue UI hosted by the local index server and opened by the pywebview shell.
-The API and process architecture are defined in
-[`2026-10-04-web-ui-refactor-design.md`](../../docs/superpowers/specs/2026-10-04-web-ui-refactor-design.md).
+Shared Vue 3 frontend for AuSearch and SnapGet, located at the repository root.
+AuSearch is hosted by the local index server and opened by the pywebview shell;
+SnapGet loads its own entry page through native pywebview windows.
+AuSearch's API and process architecture are defined in
+[`2026-10-04-web-ui-refactor-design.md`](../docs/superpowers/specs/2026-10-04-web-ui-refactor-design.md).
 
 Run these commands from the repository root:
 
 ```bash
-pnpm -C dt_image_search/webui install --frozen-lockfile
-pnpm -C dt_image_search/webui test
-pnpm -C dt_image_search/webui build
+pnpm -C webui install --frozen-lockfile
+pnpm -C webui test
+pnpm -C webui build
 bash scripts/run_app.sh
 ```
 
@@ -29,7 +31,7 @@ dt_image_search/scripts/macos_release_flow.sh --skip-release --product main --bu
 Start Vite from a terminal:
 
 ```bash
-cd dt_image_search/webui
+cd webui
 npm exec --yes --package=pnpm@12.9.1 -- pnpm dev
 ```
 
@@ -61,7 +63,7 @@ Wait for `DTS_READY 8000`, then run Vite in a second terminal with the same port
 and token:
 
 ```bash
-cd dt_image_search/webui && DTS_DEV_PORT=8000 VITE_DTS_TOKEN=local-dev npm exec pnpm dev
+cd webui && DTS_DEV_PORT=8000 VITE_DTS_TOKEN=local-dev npm exec pnpm dev
 ```
 
 Without `--port`, the index server chooses a free port automatically for the
@@ -215,7 +217,7 @@ Dev packages skip the frontend build and omit `webui/dist`. Start Vite before
 using the dev app's share windows:
 
 ```bash
-pnpm -C dt_image_search/webui dev:snapget
+pnpm -C webui dev:snapget
 ```
 
 Both packaged and source dev receivers load Vite's `snapget.html`, keeping the
@@ -226,5 +228,5 @@ windows read automatically. On macOS this is
 `~/Library/Application Support/net.boldman/imagesearch-dev/SnapGet-dev/`.
 For the source receiver, set `DTIS_BUILD_TYPE=dev`. Production SnapGet continues
 to load its bundled page.
-See [`instant_sharing/README.md`](../../instant_sharing/README.md) for lifecycle,
+See [`instant_sharing/README.md`](../instant_sharing/README.md) for lifecycle,
 platform requirements, packaging, and device verification.

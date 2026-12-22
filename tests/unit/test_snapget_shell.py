@@ -167,6 +167,18 @@ class TestNativeWindow(unittest.TestCase):
                  patch.dict(os.environ, {"SNAPGET_WEBUI_URL": "http://localhost:5173"}):
                 self.assertEqual(frontend_url(), str(page))
 
+    def test_source_prod_uses_shared_webui_at_repository_root(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            page = root / "webui" / "dist" / "snapget.html"
+            page.parent.mkdir(parents=True)
+            page.write_text("<html></html>")
+            with patch("instant_sharing.webview_window.__file__", str(root / "instant_sharing" / "webview_window.py")), \
+                 patch("instant_sharing.webview_window.get_build_type", return_value="prod"), \
+                 patch.object(sys, "frozen", False, create=True), \
+                 patch.dict(os.environ, {"SNAPGET_WEBUI_URL": ""}):
+                self.assertEqual(frontend_url(), str(page))
+
     def test_packaged_prod_requires_bundled_assets(self):
         with tempfile.TemporaryDirectory() as temp, \
              patch.object(sys, "_MEIPASS", temp, create=True), \

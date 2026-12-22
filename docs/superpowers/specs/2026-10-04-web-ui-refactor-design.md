@@ -108,7 +108,7 @@ WebSocket `/events`(服务端推送,统一信封 schema):
 
 ## 打包与构建
 
-- 新增目录:`dt_image_search/index_server/`(FastAPI 入口 `main.py`)、`dt_image_search/shell/`(pywebview+托盘入口 `shell_main.py`)、`dt_image_search/webui/`(Vue3 工程)。
+- 新增目录:`dt_image_search/index_server/`(FastAPI 入口 `main.py`)、`dt_image_search/shell/`(pywebview+托盘入口 `shell_main.py`)、`webui/`(Vue3 工程)。
 - 构建链:`pnpm run build` 产出 `webui/dist`;`build_pyinstaller.sh` 打包为双入口(壳为 onefile/onedir 主程序,index server 作为其内嵌资源,由壳以子进程方式释放/启动为同 bundle 可执行),静态资源打包进 server。
 - 依赖变化:移除 PySide6;新增 pywebview、pystray(macOS 上复用运行时 PyObjC)。
 

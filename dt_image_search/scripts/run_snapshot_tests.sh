@@ -13,6 +13,6 @@ while [ "$#" -gt 0 ]; do
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done
-cd "$this_dir/../webui"
+cd "$this_dir/../../webui"
 package_manager="$(node -p "require('./package.json').packageManager")"
 npm exec --yes "--package=$package_manager" -- pnpm "${args[@]}"

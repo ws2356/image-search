@@ -10,7 +10,7 @@ Spec: `docs/superpowers/specs/2026-10-04-web-ui-refactor-design.md`(兼容性约
 uv sync --frozen
 
 # 2. 构建 web UI(如尚未构建):
-pnpm -C dt_image_search/webui install && pnpm -C dt_image_search/webui build
+pnpm -C webui install && pnpm -C webui build
 ```
 
 ## 步骤 A:记录基线(旧 Qt 版)

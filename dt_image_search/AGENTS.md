@@ -2,7 +2,7 @@
 
 ## 1. Tech Stack & Environment
 - **Language**: Python 3.10.
-- **UI Framework**: pywebview with Vue 3 and Element Plus in `webui/`. AuSearch and SnapGet share this frontend build. Qt widgets and the old fallback entry are no longer shipped.
+- **UI Framework**: pywebview with Vue 3 and Element Plus in the repository-root `webui/` (`../webui/` from this package). AuSearch and SnapGet share this frontend build. Qt widgets and the old fallback entry are no longer shipped.
 - **Core AI**: PyTorch, OpenCLIP, and FAISS for image embeddings and similarity search.
 - **Database**: SQLite (via `sqlite3`) with Write-Ahead Logging (WAL) for concurrency.
 - **Dependencies**: Managed by uv with `pyproject.toml` and `uv.lock`.
