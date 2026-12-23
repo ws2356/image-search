@@ -58,6 +58,13 @@
   --dts-share-preview-height: 160px;
   --dts-share-spinner-size: 48px;
   --dts-share-spinner-border-width: 3px;
+  --dts-share-home-width: 640px;
+  --dts-share-brand-size: 48px;
+  --dts-share-brand-font-size: 28px;
+  --dts-share-brand-tracking: -0.6px;
+  --dts-share-card-radius: 18px;
+  --dts-share-icon-size: 44px;
+  --dts-share-dialog-width: min(400px, calc(100vw - 32px));
 
   /* ---- Element Plus theme mapping ---- */
   --el-color-primary: var(--dts-color-primary);

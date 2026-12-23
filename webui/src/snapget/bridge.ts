@@ -29,8 +29,24 @@ export interface SendState {
   qr_image: string
 }
 
-export type SnapGetState = ReceiveState | SendState | { kind: 'idle' }
+export interface ShareSelection {
+  label: string
+  content_type: string
+  file_count: number
+  filenames: string[]
+  text_preview: string
+}
+
+export interface HomeState {
+  kind: 'home'
+  ready: boolean
+  pc_name: string
+  selection: ShareSelection | null
+}
+
+export type SnapGetState = ReceiveState | SendState | HomeState | { kind: 'idle' }
 export type NativeAction = 'cancel' | 'dismiss' | 'copy_text' | 'reveal_file'
+  | 'choose_clipboard' | 'choose_files' | 'confirm_share' | 'discard_selection' | 'go_home'
 
 export interface SnapGetApi {
   get_state(): Promise<SnapGetState>
@@ -38,6 +54,11 @@ export interface SnapGetApi {
   dismiss(): Promise<void>
   copy_text(): Promise<void>
   reveal_file(): Promise<void>
+  choose_clipboard(): Promise<void>
+  choose_files(): Promise<void>
+  confirm_share(): Promise<void>
+  discard_selection(): Promise<void>
+  go_home(): Promise<void>
 }
 
 function nativeApi(): SnapGetApi | undefined {
@@ -45,22 +66,24 @@ function nativeApi(): SnapGetApi | undefined {
 }
 
 export function useSnapGetState() {
-  const state = ref<SnapGetState>({ kind: 'idle' })
+  const state = ref<SnapGetState>({ kind: 'home', ready: false, pc_name: '', selection: null })
   const error = ref('')
   const busy = ref(false)
   let disposed = false
   let polling = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let revision = 0
 
   async function poll() {
     const api = nativeApi()
     if (disposed || polling || !api) return
     polling = true
+    const requestedAt = revision
     try {
       const next = await api.get_state()
-      if (!disposed) state.value = next
+      if (!disposed && requestedAt === revision && !busy.value) state.value = next
     } catch (cause) {
-      if (!disposed) error.value = String(cause)
+      if (!disposed && requestedAt === revision && !busy.value) error.value = String(cause)
     } finally {
       polling = false
       if (!disposed) timer = setTimeout(poll, 200)
@@ -70,12 +93,15 @@ export function useSnapGetState() {
   async function perform(action: NativeAction) {
     const api = nativeApi()
     if (!api || busy.value) return
+    revision += 1
     busy.value = true
     error.value = ''
     try {
       await api[action]()
+      const next = await api.get_state()
+      if (!disposed) state.value = next
     } catch (cause) {
-      error.value = String(cause)
+      if (!disposed) error.value = String(cause)
     } finally {
       busy.value = false
     }

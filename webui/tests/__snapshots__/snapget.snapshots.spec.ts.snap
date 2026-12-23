@@ -45,9 +45,42 @@ exports[`file received screen 1`] = `
 }
 `;
 
+exports[`home screen 1`] = `
+{
+  "actions": [
+    "Share to Phone",
+  ],
+  "heading": "SnapGet",
+  "sections": [
+    "Share to Phone",
+    "Receive from Phone",
+  ],
+  "selection": null,
+  "status": "My computerReady to receive",
+}
+`;
+
+exports[`home with selection screen 1`] = `
+{
+  "actions": [
+    "Show QR Code",
+    "Change Content",
+    "Clear",
+  ],
+  "heading": "SnapGet",
+  "sections": [
+    "Share to Phone",
+    "Receive from Phone",
+  ],
+  "selection": "Rich text1 itemA shared note",
+  "status": "My computerReady to receive",
+}
+`;
+
 exports[`outgoing QR screen 1`] = `
 {
   "actions": [
+    "Back to Home",
     "Cancel",
   ],
   "content": "Scan to receiveOpen your phone's camera and scan the code.192.168.1.2:80002 filesphoto.jpgnotes.txtFrom My computer",
@@ -59,6 +92,7 @@ exports[`outgoing QR screen 1`] = `
 exports[`outgoing delivered screen 1`] = `
 {
   "actions": [
+    "Back to Home",
     "Close",
   ],
   "content": "DeliveredDelivered to My phone2 filesphoto.jpgnotes.txtFrom My computer",
@@ -70,6 +104,7 @@ exports[`outgoing delivered screen 1`] = `
 exports[`outgoing expired screen 1`] = `
 {
   "actions": [
+    "Back to Home",
     "Close",
   ],
   "content": "Share expiredShare again from your computer to generate a new code.2 filesphoto.jpgnotes.txtFrom My computer",

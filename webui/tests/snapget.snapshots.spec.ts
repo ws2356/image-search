@@ -3,7 +3,7 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import SnapGetView from '../src/snapget/SnapGetView.vue'
-import type { SnapGetState, ReceiveState, SendState } from '../src/snapget/bridge'
+import type { SnapGetState, HomeState, ReceiveState, SendState } from '../src/snapget/bridge'
 
 const receive: ReceiveState = {
   kind: 'receive', phase: 'connecting', device_name: 'My phone', payload_label: 'shared text',
@@ -34,6 +34,27 @@ it.each(screens)('%s screen', (name, state) => {
     content: wrapper.get('.share-body').text(),
     actions: wrapper.findAll('button').map(button => button.text()),
     showsQr: wrapper.find('img.qr-code').exists(),
+  }).toMatchSnapshot()
+  wrapper.unmount()
+})
+
+const home: HomeState = { kind: 'home', ready: true, pc_name: 'My computer', selection: null }
+const homeScreens: [string, HomeState][] = [
+  ['home', home],
+  ['home with selection', { ...home, selection: {
+    label: 'Rich text', content_type: 'text/html', file_count: 1,
+    filenames: [], text_preview: 'A shared note',
+  } }],
+]
+
+it.each(homeScreens)('%s screen', (name, state) => {
+  const wrapper = mount(SnapGetView, { props: { state } })
+  expect({
+    heading: wrapper.get('h1').text(),
+    sections: wrapper.findAll('h2').map(heading => heading.text()),
+    actions: wrapper.findAll('button').map(button => button.text()),
+    status: wrapper.get('[role="status"]').text(),
+    selection: wrapper.find('.selection').exists() ? wrapper.get('.selection').text() : null,
   }).toMatchSnapshot()
   wrapper.unmount()
 })
