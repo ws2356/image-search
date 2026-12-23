@@ -121,7 +121,7 @@ fixture_launchctl() {{
         installed = plistlib.loads(self.destination.read_bytes())
         self.assertEqual(
             installed["ProgramArguments"],
-            [str(self.app_path / "Contents/MacOS" / self.app_name)],
+            [str(self.app_path / "Contents/MacOS" / self.app_name), "--background"],
         )
         self.assertEqual(self.log_dir.stat().st_uid, os.getuid())
         bundled = plistlib.loads(self.source.read_bytes())

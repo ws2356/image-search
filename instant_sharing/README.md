@@ -1,7 +1,7 @@
 # SnapGet Desktop
 
-SnapGet receives text, images, and ordinary files from mobile devices and exposes outgoing shares
-through the macOS Share Extension and a QR code. The Python runtime owns trust,
+SnapGet receives text, images, and ordinary files from mobile devices and shares
+desktop content through its homepage or the macOS Share Extension and a QR code. The Python runtime owns trust,
 networking, session state, delivery, and native actions. Its windows use
 **pywebview + Vue 3 + Element Plus**, sharing AuSearch's exact frontend dependency
 versions, Vite build, and design tokens in `webui`.
@@ -16,13 +16,21 @@ bash dt_image_search/scripts/build_webui.sh
 uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
 ```
 
-The receiver starts in the background. A receive session or Share Extension
-request opens its own window. Closing a share window leaves the receiver running;
-Quit or SIGINT/SIGTERM shuts down its servers and subscriptions. The instance
-lock prevents two SnapGet receivers from competing for the extension socket.
+Launching or double-clicking SnapGet opens its homepage. **Share to Phone** asks
+for a source: the system clipboard (text, HTML/rich text, images, or copied files)
+or the native file picker. Review the selected content, then choose **Show QR Code**.
+Clipboard content is frozen at selection time, so later clipboard changes do not
+alter the share. **Back to Home** cancels an unclaimed QR and returns to the homepage.
+
+The homepage and outgoing QR reuse one window, including Share Extension requests.
+Incoming transfers open their own session windows. Closing visible windows leaves
+the receiver running; double-clicking the app again returns to the homepage.
+Quit or SIGINT/SIGTERM shuts down its servers and subscriptions. The instance lock
+prevents two SnapGet receivers from competing for the extension socket.
 
 Optional flags:
 
+- `--background`: start silently without opening the homepage; used by the login LaunchAgent.
 - `--downloads-dir PATH`: image/file destination; defaults to `~/Downloads`.
 - `--image-delivery-mode file|clipboard`: image delivery; defaults to `file`.
 - `--force-enable`: retained for existing launch scripts; the standalone receiver
@@ -59,6 +67,9 @@ remain separate from AuSearch.
 | `orchestrator.py`, `session.py` | Receive lifecycle and state transitions |
 | `delivery.py` | Route received payloads to a collision-safe file or the clipboard |
 | `pc_common/clipboard.py` | Native text/image clipboard access, independent of the window toolkit |
+| `pc_common/clipboard_reader.py` | Read supported native clipboard media for outgoing shares |
+| `share_source.py` | Stage and summarize selected content; retain temporary clipboard images until dismissal |
+| `home_window.py`, `home_activation.py` | Homepage actions, outgoing navigation, and app relaunch/reopen activation |
 | `mini_window.py`, `mini_window_factory.py` | Receive view models and session-scoped window ownership |
 | `qr_trigger_handler.py` | Outgoing stash, trust credentials, retrieval, cancellation, and expiry |
 | `qr_trigger_mini_window.py`, `qr_trigger_mini_window_factory.py` | Outgoing QR view models and callback ownership |
@@ -94,16 +105,18 @@ Android checks every file send, including trusted revisits, while text and image
 sends retain the existing protocol. Feature discovery does not replace authenticated,
 signed transfers or TLS public-key pinning.
 
-The page can only read its own display state, copy its received text, reveal its
-received file, cancel its share, or dismiss itself. Shared text and filenames use
-Vue text interpolation. The frontend cannot supply arbitrary native file paths.
+The page can read its own display state, copy received text, reveal its received
+file, cancel or dismiss its share, and return home. Homepage actions request a
+native clipboard snapshot or file picker, clear the selection, and confirm a share.
+Shared text and filenames use Vue text interpolation. The frontend cannot supply
+arbitrary native file paths or clipboard payloads.
 
 The hidden host keeps the receiver alive after the last visible window closes.
-On macOS, the Dock icon appears while share windows are visible. New share
+On macOS, the Dock icon appears while the homepage or share windows are visible. New share
 windows explicitly activate the application and come to the foreground;
 later progress updates leave the user's current focus alone. Native engine
 selection is shared with AuSearch: WKWebView on macOS, WebView2 on Windows, and
-GTK WebKit on Linux. Linux requires GTK/WebKit for pywebview and `wl-copy`
+GTK WebKit on Linux. Linux requires GTK/WebKit for pywebview, `wl-copy`/`wl-paste`
 (Wayland) or `xclip` (X11) for the clipboard. The macOS App Group socket remains
 at the extension's existing path. The current sharing runtime's Keychain identity
 implementation still requires macOS; this migration does not change that
@@ -145,7 +158,7 @@ Received text goes to the native clipboard. Images go to Downloads (with filenam
 collision handling) or to the clipboard, depending on the delivery flag. Success
 windows containing text or a file remain available for Copy / Show in folder.
 Other successful receives close after four seconds; unsuccessful receives close
-after eight. Outgoing windows remove their QR on claim/expiry and close after
+after eight. Outgoing views remove their QR on claim/expiry and return home after
 four/ten seconds respectively. Cancel invalidates an outgoing stash or aborts an
 active receiving session through the orchestrator.
 
@@ -172,6 +185,7 @@ verifying recovery, but does not verify reachability from a phone. Use
 bash dt_image_search/scripts/build_pyinstaller.sh --product snapget
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 IS_TESTING=true uv run --frozen python -m pytest \
   tests/unit/test_instant_share_mini_window.py tests/unit/test_snapget_shell.py \
+  tests/unit/test_snapget_share_source.py tests/unit/test_snapget_home.py \
   tests/unit/test_instant_share_mdns_bootstrap.py
 pnpm -C webui test
 bash dt_image_search/scripts/run_snapshot_tests.sh

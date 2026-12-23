@@ -20,6 +20,8 @@ from dt_image_search.tools.process_env import setup_process_env
 setup_process_env()
 
 from instant_sharing.activation_policy import hide_dock_icon
+from instant_sharing.home_activation import HomeActivation, request_home
+from instant_sharing.home_window import SnapGetHomeWindow
 from pc_common.build_flavor import clear_desktop_app_cache
 from instant_sharing.webview_window import WebviewWindow, WindowApi, frontend_url, native_gui
 from dt_image_search.shell.single_instance import acquire_instance_lock, release_instance_lock
@@ -41,6 +43,11 @@ _WHERE = "instant_share.agent_main"
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Start SnapGet's background receiver and native WebUI windows."
+    )
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="Start the receiver silently, without opening the homepage.",
     )
     parser.add_argument(
         "--downloads-dir",
@@ -178,11 +185,15 @@ def main() -> int:
     lock_handle = acquire_instance_lock(str(get_app_data_path() / "snapget_instance.lock"))
     if lock_handle is None:
         log("info", message="SnapGet is already running", where=_WHERE)
+        if not args.background:
+            request_home(get_app_data_path())
         return 0
 
     stopped = threading.Event()
     exit_code = 0
     host_view = WebviewWindow("SnapGet")
+    home = SnapGetHomeWindow()
+    activation = HomeActivation(get_app_data_path(), home.open_home)
     worker: threading.Thread | None = None
 
     def run_receiver() -> None:
@@ -193,7 +204,6 @@ def main() -> int:
             abort_session=lambda sid: runtime.abort_session(sid),
         )
         try:
-            hide_dock_icon()
             receive_factory.start()
             heartbeat = _AgentHeartbeat()
             runtime = InstantShareRuntime(
@@ -210,8 +220,10 @@ def main() -> int:
             qr_factory = QRTriggerMiniWindowFactory(
                 runtime.qr_trigger_handler, device_id=runtime.device_id,
                 pc_port=runtime.http_server.port, pc_tls_port=runtime.tls_server.port,
+                present=home.show_share, on_dismissed=home.share_closed,
             )
             qr_factory.start()
+            home.attach_handler(runtime.qr_trigger_handler)
             log("info", message="SnapGet receiver ready", where=_WHERE, attributes={
                 "instant_share.http_port": runtime.http_server.port,
                 "instant_share.tls_port": runtime.tls_server.port,
@@ -228,11 +240,16 @@ def main() -> int:
             receive_factory.stop()
             if runtime is not None:
                 runtime.stop()
+            home.shutdown()
 
     def launch_receiver() -> None:
         nonlocal worker
+        hide_dock_icon()
+        activation.start()
         worker = threading.Thread(target=run_receiver, name="snapget_receiver", daemon=True)
         worker.start()
+        if not args.background:
+            home.show()
 
     def handle_signal(signum: int, frame: object) -> None:
         stopped.set()
@@ -256,6 +273,8 @@ def main() -> int:
         webview.start(launch_receiver, gui=native_gui())
     finally:
         stop_receiver()
+        activation.stop()
+        home.shutdown()
         for signum, handler in old_handlers.items():
             signal.signal(signum, handler)
         release_instance_lock(lock_handle)

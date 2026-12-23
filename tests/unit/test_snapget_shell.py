@@ -207,7 +207,7 @@ assert not any(name.startswith(('PySide', 'PyQt')) for name in sys.modules)
 
 
 class TestSnapGetEntrypoint(unittest.TestCase):
-    def run_main(self, *, start_ok=True, gui_failure=False):
+    def run_main(self, *, start_ok=True, gui_failure=False, background=False):
         from dt_image_search.scripts import instant_share_agent_main as entry
 
         ready = threading.Event()
@@ -232,18 +232,15 @@ class TestSnapGetEntrypoint(unittest.TestCase):
         runtime.tls_server.port = 8443
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ), \
              patch.dict(sys.modules, {"webview": webview}), \
-             patch.object(sys, "argv", ["snapget"]), \
+             patch.object(sys, "argv", ["snapget"] + (["--background"] if background else [])), \
              patch.object(entry, "frontend_url", return_value="/tmp/snapget.html"), \
              patch.object(entry, "get_app_data_path", return_value=Path(temp)), \
              patch.object(entry, "acquire_instance_lock", return_value=object()), \
              patch.object(entry, "release_instance_lock") as release, \
-             patch.object(entry, "init_desktop_telemetry"), \
-             patch.object(entry, "_install_crash_hooks"), \
-             patch.object(entry, "_log_agent_startup"), \
-             patch.object(entry, "log"), \
-             patch.object(entry, "flush_telemetry"), \
-             patch.object(entry, "flush_telemetry_for_fatal"), \
-             patch.object(entry, "hide_dock_icon"), \
+             patch.multiple(entry, init_desktop_telemetry=Mock(), _install_crash_hooks=Mock(), \
+                            _log_agent_startup=Mock(), log=Mock(), flush_telemetry=Mock(), \
+                            flush_telemetry_for_fatal=Mock(), hide_dock_icon=Mock(), HomeActivation=Mock()), \
+             patch.object(entry, "SnapGetHomeWindow") as home, \
              patch.object(entry, "InstantShareRuntime", return_value=runtime), \
              patch.object(entry, "InstantShareMiniWindowFactory") as receive, \
              patch.object(entry, "QRTriggerMiniWindowFactory") as qr:
@@ -253,10 +250,10 @@ class TestSnapGetEntrypoint(unittest.TestCase):
                 code = None
             else:
                 code = entry.main()
-        return code, runtime, webview, release, receive, qr
+        return code, runtime, webview, release, receive, qr, home
 
     def test_hidden_host_keeps_receivers_alive_and_shutdown_cleans_up(self):
-        code, runtime, webview, release, receive, qr = self.run_main()
+        code, runtime, webview, release, receive, qr, home = self.run_main()
         self.assertEqual(code, 0)
         self.assertTrue(webview.create_window.call_args.kwargs["hidden"])
         self.assertEqual(webview.start.call_args.kwargs["gui"], native_gui())
@@ -264,9 +261,16 @@ class TestSnapGetEntrypoint(unittest.TestCase):
         receive.return_value.stop.assert_called_once()
         qr.return_value.stop.assert_called_once()
         release.assert_called_once()
+        home.return_value.show.assert_called_once()
+
+    def test_background_launch_keeps_homepage_hidden(self):
+        code, runtime, webview, release, receive, qr, home = self.run_main(background=True)
+        self.assertEqual(code, 0)
+        home.return_value.show.assert_not_called()
+        runtime.start.assert_called_once()
 
     def test_partial_runtime_start_failure_still_cleans_up(self):
-        code, runtime, webview, release, receive, qr = self.run_main(start_ok=False)
+        code, runtime, webview, release, receive, qr, home = self.run_main(start_ok=False)
         self.assertEqual(code, 1)
         runtime.stop.assert_called_once()
         receive.return_value.stop.assert_called_once()
@@ -274,7 +278,7 @@ class TestSnapGetEntrypoint(unittest.TestCase):
         release.assert_called_once()
 
     def test_gui_start_failure_releases_instance_lock(self):
-        _, runtime, _, release, _, _ = self.run_main(gui_failure=True)
+        _, runtime, _, release, _, _, _ = self.run_main(gui_failure=True)
         runtime.start.assert_not_called()
         release.assert_called_once()
 

@@ -51,6 +51,7 @@ unit_and_functional_tests=(
   tests/unit/test_instant_share_mini_window.py
   tests/unit/test_snapget_shell.py
   tests/unit/test_snapget_share_source.py
+  tests/unit/test_snapget_home.py
   tests/unit/test_snapget_preinstall.py
   tests/unit/test_snapget_postinstall.py
   tests/unit/test_snapget_uninstall.py

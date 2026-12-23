@@ -8,6 +8,7 @@
     <key>ProgramArguments</key>
     <array>
         <string>/Applications/SnapGet.app/Contents/MacOS/SnapGet</string>
+        <string>--background</string>
     </array>
 
     <key>RunAtLoad</key>

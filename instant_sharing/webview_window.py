@@ -60,6 +60,10 @@ class WindowApi:
         """Close this window."""
         self._owner.close()
 
+    def go_home(self) -> None:
+        """Return to the homepage through the window controller."""
+        self._owner.go_home()
+
     def copy_text(self) -> None:
         """Copy the received text; the page cannot supply arbitrary native input."""
         text = self._owner.snapshot().get("text_content")
@@ -78,9 +82,13 @@ class WindowApi:
 class WebviewWindow:
     """Own one native window, its state lock, and its close timer."""
 
-    def __init__(self, title: str, *, height: int = 520, on_closed: Callable[[], None] | None = None):
+    def __init__(
+        self, title: str, *, width: int = 400, height: int = 520,
+        on_closed: Callable[[], None] | None = None,
+    ):
         self._lock = threading.RLock()
         self._title = title
+        self._width = width
         self._height = height
         self._on_closed = on_closed
         self._window = None
@@ -92,6 +100,14 @@ class WebviewWindow:
     def snapshot(self) -> dict:
         """Return the view model for this window."""
         return {"kind": "idle"}
+
+    def create_api(self) -> WindowApi:
+        """Construct the native capabilities available to this window."""
+        return WindowApi(self)
+
+    def go_home(self) -> None:
+        """Dismiss standalone share windows that have no homepage container."""
+        self.close()
 
     def show(self) -> None:
         """Create a native window on the webview GUI loop from a worker thread."""
@@ -105,11 +121,11 @@ class WebviewWindow:
             self._activation_acquired = True
         try:
             window = webview.create_window(
-                self._title, url=frontend_url(), js_api=WindowApi(self),
-                width=400, height=self._height, min_size=(360, 420),
+                self._title, url=frontend_url(), js_api=self.create_api(),
+                width=self._width, height=self._height, min_size=(360, 420),
                 text_select=True,
             )
-            window.events.closed += self._did_close
+            window.events.closed += lambda: self._native_closed(window)
             with self._lock:
                 self._window = window
                 self._creating = False
@@ -153,6 +169,12 @@ class WebviewWindow:
             release_activation_policy()
         if self._on_closed is not None:
             self._on_closed()
+
+    def _native_closed(self, window) -> None:
+        with self._lock:
+            current = self._window is window
+        if current:
+            self._did_close()
 
     def _schedule_auto_close(self, delay: float | None) -> None:
         with self._lock:
