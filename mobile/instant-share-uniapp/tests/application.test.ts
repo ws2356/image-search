@@ -136,13 +136,13 @@ describe("application snapshot ownership", () => {
     controller.dispose();
   });
 
-  it("preserves a queued link when another active flow rejects receiving it", async () => {
+  it("preserves a queued link when the native bridge rejects receiving it", async () => {
     const controller = new ApplicationController(new NativeBridge());
     const link = "https://dl.boldman.net/share?ips=127.0.0.1&p=8080&sp=9443&sid=session&opt=1234";
     window.SnapGetEvent!({ ...empty(1), links: [link], flow: flow("receiving") });
     const pending = controller.receiveLink(link);
     window.SnapGetReceive!({
-      version: 1, id: sent[0].id, ok: false, error: { code: "BUSY", message: "已有分享正在接收" },
+      version: 1, id: sent[0].id, ok: false, error: { code: "NATIVE_ERROR", message: "Unable to start" },
     });
     await pending;
     expect(sent.map((request) => request.method)).toEqual(["receive"]);
@@ -173,21 +173,43 @@ describe("application snapshot ownership", () => {
     controller.dispose();
   });
 
-  it("starts a queued share when the active transfer reaches its result page", async () => {
+  it("starts a new share during an active transfer and restores the previous result after Done", async () => {
     const controller = new ApplicationController(new NativeBridge());
     controller.state.available = true;
     window.SnapGetEvent!({ ...empty(1), links: [shareLink], flow: flow("receiving") });
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent).toHaveLength(0);
-
-    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("completed") });
-    await vi.advanceTimersByTimeAsync(0);
     expect(sent.map(({ method }) => method)).toEqual(["receive"]);
-    expect(controller.state.snapshot.flow?.id).toBe("flow");
+    expect(controller.state.snapshot.flow?.phase).toBe("receiving");
 
+    reply({ ...empty(2), flow: { ...flow("completed"), id: "new-flow" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.state.snapshot.flow).toMatchObject({ id: "new-flow", phase: "completed" });
+
+    const finish = controller.action("finish", { flowId: "new-flow" });
+    reply({ ...empty(3), flow: flow("completed") });
+    await finish;
+    expect(controller.state.snapshot.flow).toMatchObject({ id: "flow", phase: "completed" });
+    controller.dispose();
+  });
+
+  it("keeps pending requests and errors scoped to their own transfer page", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    controller.state.available = true;
+    window.SnapGetEvent!({ ...empty(1), flow: flow("pin") });
+    const confirmation = controller.action("confirmPin", { flowId: "flow", pin: "1234" });
+    expect(controller.isFlowBusy("flow")).toBe(true);
+
+    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("pin") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["confirmPin", "receive"]);
     reply({ ...empty(3), flow: { ...flow("receiving"), id: "new-flow" } });
     await vi.advanceTimersByTimeAsync(0);
-    expect(controller.state.snapshot.flow).toMatchObject({ id: "new-flow", phase: "receiving" });
+    expect(controller.isFlowBusy("new-flow")).toBe(false);
+    window.SnapGetReceive!({
+      version: 1, id: sent[0].id, ok: false, error: { code: "NATIVE_ERROR", message: "Previous transfer failed" },
+    });
+    await confirmation;
+    expect(controller.state.error).toBe("");
     controller.dispose();
   });
 

@@ -300,6 +300,31 @@ final class ProtocolIntegrationTests: XCTestCase {
         try await wait(controller, phases: ["completed"], replacing: previousID)
         XCTAssertEqual(controller.flow?.items.first?.content, "https://example.com/?q=snapget")
         try await finish(controller)
+        XCTAssertEqual(controller.flow?.id, previousID)
+        XCTAssertEqual(controller.flow?.items.first?.content, "PC → Android 中文")
+        try await finish(controller)
+        XCTAssertNil(controller.flow)
+    }
+
+    func testNewShareFinishesWhilePreviousDownloadIsStillRunning() async throws {
+        let (controller, _) = try await makeController()
+        let firstLink = try Endpoint.shareLink(await refreshedShareURL("cancellation"))
+        let secondLink = try Endpoint.shareLink(await refreshedShareURL("text"))
+        _ = try await control("/pause-download")
+        defer { Task { _ = try? await control("/resume-download") } }
+        _ = try await controller.handle("receive", params: ["link": firstLink.jsonObject()])
+        try await wait(controller, phases: ["receiving"])
+        let previousID = try XCTUnwrap(controller.flow?.id)
+
+        _ = try await controller.handle("receive", params: ["link": secondLink.jsonObject()])
+        try await wait(controller, phases: ["completed"], replacing: previousID)
+        try await finish(controller)
+        XCTAssertEqual(controller.flow?.id, previousID)
+        XCTAssertEqual(controller.flow?.phase, "receiving")
+        _ = try await control("/resume-download")
+        try await wait(controller, phases: ["completed"])
+        try await finish(controller)
+        XCTAssertNil(controller.flow)
     }
 
     func testUnifiedReceiveForEveryContentTypeAndPartialRetry() async throws {

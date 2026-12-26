@@ -4,7 +4,7 @@
  * Created: 2026-12-05
  */
 import { reactive, watch } from "vue";
-import { isTransferActive, parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
+import { parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
 import { NativeBridge } from "./native";
 
 /** Own one page's bridge subscription; the Android controller owns the underlying transfer. */
@@ -16,6 +16,7 @@ export class ApplicationController {
     searching: false,
     busy: false,
     scanning: false,
+    startingReceive: false,
     preparingContent: false,
     linkAwaitingRetry: "",
     selectedPayloadId: "",
@@ -28,23 +29,23 @@ export class ApplicationController {
   private stopAutoReceive: () => void;
   private searchTimer?: ReturnType<typeof setTimeout>;
   private pendingActions = 0;
-  private readonly attemptedLinks = new Set<string>();
+  private readonly pendingByFlow = reactive(new Map<string, number>());
+  private readonly attemptedLinks = reactive(new Set<string>());
 
   constructor(private readonly bridge: NativeBridge) {
     this.unsubscribe = bridge.subscribe((event) => this.receive(event));
     this.stopAutoReceive = watch(
       () => ({
         links: [...this.state.snapshot.links],
-        ready: this.state.available && !this.state.busy && !this.state.scanning && !isTransferActive(this.state.snapshot.flow),
+        link: this.state.snapshot.links.find((candidate) => !this.attemptedLinks.has(candidate)),
+        ready: this.state.available && !this.state.startingReceive && !this.state.scanning && !this.state.preparingContent,
       }),
-      async ({ links, ready }) => {
+      async ({ links, link, ready }) => {
         for (const attempted of this.attemptedLinks) {
           if (!links.includes(attempted)) this.attemptedLinks.delete(attempted);
         }
         if (!links.includes(this.state.linkAwaitingRetry)) this.state.linkAwaitingRetry = "";
-        if (!ready) return;
-        const link = links.find((candidate) => !this.attemptedLinks.has(candidate));
-        if (!link) return;
+        if (!ready || !link || this.attemptedLinks.has(link)) return;
         this.attemptedLinks.add(link);
         if (!await this.receiveLink(link) && this.state.snapshot.links.includes(link)) {
           this.state.linkAwaitingRetry = link;
@@ -79,7 +80,7 @@ export class ApplicationController {
   }
 
   async scan(): Promise<void> {
-    if (this.state.scanning || this.state.busy) return;
+    if (this.state.scanning || this.state.startingReceive || this.state.preparingContent) return;
     this.state.scanning = true;
     this.state.error = "";
     try {
@@ -93,6 +94,8 @@ export class ApplicationController {
   }
 
   async receiveLink(link: string): Promise<boolean> {
+    if (this.state.startingReceive) return false;
+    this.state.startingReceive = true;
     this.state.error = "";
     try {
       const parsed = parseShareLink(link);
@@ -101,6 +104,8 @@ export class ApplicationController {
     } catch (error) {
       this.state.error = message(error);
       return false;
+    } finally {
+      this.state.startingReceive = false;
     }
   }
 
@@ -142,6 +147,9 @@ export class ApplicationController {
   }
 
   async action(method: string, params: Record<string, unknown> = {}): Promise<boolean> {
+    const visibleFlowId = this.state.snapshot.flow?.id;
+    const flowId = typeof params.flowId === "string" ? params.flowId : undefined;
+    if (flowId) this.pendingByFlow.set(flowId, (this.pendingByFlow.get(flowId) ?? 0) + 1);
     this.state.error = "";
     this.pendingActions++;
     this.state.busy = true;
@@ -149,11 +157,20 @@ export class ApplicationController {
       this.apply(await this.bridge.request<ApplicationSnapshot>(method, params, 300_000));
       return true;
     } catch (error) {
-      this.state.error = message(error);
+      if (this.state.snapshot.flow?.id === visibleFlowId) this.state.error = message(error);
       return false;
     } finally {
       this.state.busy = --this.pendingActions > 0;
+      if (flowId) {
+        const remaining = (this.pendingByFlow.get(flowId) ?? 1) - 1;
+        if (remaining) this.pendingByFlow.set(flowId, remaining);
+        else this.pendingByFlow.delete(flowId);
+      }
     }
+  }
+
+  isFlowBusy(flowId: string): boolean {
+    return this.pendingByFlow.has(flowId);
   }
 
   dispose(): void {
@@ -176,6 +193,7 @@ export class ApplicationController {
 
   private apply(snapshot: ApplicationSnapshot): void {
     if (snapshot.revision < this.state.snapshot.revision) return;
+    if (snapshot.flow?.id !== this.state.snapshot.flow?.id) this.state.error = "";
     const previousIds = new Set(this.state.snapshot.inbox.map((payload) => payload.id));
     const newest = snapshot.inbox.filter((payload) => !previousIds.has(payload.id)).at(-1);
     if (newest) {

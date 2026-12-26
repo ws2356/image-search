@@ -25,7 +25,7 @@ import net.boldman.snapget.protocol.TransferClient;
 import net.boldman.snapget.protocol.TrustSessionClient;
 import net.boldman.snapget.security.DeviceCertificate;
 
-/** Keep one active flow and preserve completed receive items after cancellation or partial failure. */
+/** Keep transfers in navigation order while each transfer owns its own progress and result. */
 public final class SessionController {
     private static SessionController instance;
     private final Context context;
@@ -33,11 +33,12 @@ public final class SessionController {
     private final TrustRepository trusts;
     public final ShareStore shares;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService transfers = Executors.newCachedThreadPool();
     private final ExecutorService inputs = Executors.newSingleThreadExecutor();
     private final ExecutorService cancellation = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Consumer<JsonObject>> subscribers = new CopyOnWriteArrayList<>();
-    private DiscoveryService discovery;
-    private volatile Flow flow;
+    private volatile DiscoveryService discovery;
+    private final List<Flow> flows = new ArrayList<>();
     private long revision;
 
     private static final class Flow {
@@ -55,6 +56,7 @@ public final class SessionController {
         X509Certificate peer;
         String host;
         long lastProgress;
+        boolean running;
         Flow(String mode, String sessionId, JsonObject endpoint, JsonObject payload) {
             this.mode = mode;
             this.sessionId = sessionId;
@@ -69,6 +71,10 @@ public final class SessionController {
             state.addProperty("total", 0);
             state.add("items", new JsonArray());
         }
+    }
+
+    private interface TransferOperation {
+        void run() throws Exception;
     }
 
     private SessionController(Context context) throws Exception {
@@ -90,7 +96,8 @@ public final class SessionController {
         result.addProperty("hasSucceeded", context.getSharedPreferences("usage", 0).getBoolean("succeeded", false));
         result.add("peers", trusts.list());
         result.add("devices", discovery == null ? new JsonArray() : discovery.snapshot());
-        if (flow != null) result.add("flow", flow.state.deepCopy());
+        Flow current = topFlow();
+        if (current != null) result.add("flow", current.state.deepCopy());
         return result;
     }
 
@@ -111,9 +118,9 @@ public final class SessionController {
             try {
                 boolean accepted = shares.accept(intent);
                 synchronized (this) {
-                    Flow current = flow;
-                    if (accepted && current != null && terminal(current)) {
-                        finish(current.id);
+                    Flow current = topFlow();
+                    if (accepted && flows.size() == 1 && current != null && terminal(current)) {
+                        finish(current, false);
                     }
                     publish();
                     success.accept(snapshot());
@@ -122,54 +129,38 @@ public final class SessionController {
         });
     }
 
-    /** Execute only metadata requests on the UI thread; all network and file I/O uses the worker. */
+    /** Order bridge commands separately from network operations so an active share cannot delay a new scan. */
     public void request(String method, JsonObject params, Consumer<JsonObject> success, Consumer<Exception> failure) {
-        if ("cancel".equals(method)) {
-            Flow current = flow;
-            if (current != null && current.id.equals(text(params, "flowId", ""))) {
-                update(current, state -> {
-                    current.canceled = true;
-                    state.addProperty("phase", "canceled");
-                    state.addProperty("message", "The computer may already have received the item. Check before sending again.");
-                    for (JsonElement raw : state.getAsJsonArray("items")) {
-                        JsonObject item = raw.getAsJsonObject();
-                        String status = text(item, "status", "");
-                        if ("pending".equals(status) || "downloading".equals(status)) item.addProperty("status", "canceled");
-                    }
-                });
-                cancellation.execute(() -> {
-                    if (current.featureQuery != null) current.featureQuery.close();
-                    if (current.transfer != null) current.transfer.close();
-                    if (current.trust != null) current.trust.close();
-                });
-            }
-            success.accept(snapshot());
-            return;
-        }
         worker.execute(() -> {
-            Flow before = flow;
-            boolean confirmingPin = "confirmPin".equals(method) && before != null &&
-                "pin".equals(text(before.state, "phase", ""));
             try {
                 switch (method) {
                     case "snapshot": break;
                     case "discover": startDiscovery(); break;
                     case "stopDiscovery": stopDiscovery(); break;
-                    case "send": beginSend(params); break;
-                    case "retrySend": retrySend(params); break;
-                    case "confirmPin": confirmPin(params); break;
+                    case "send": beginSend(params, success, failure); return;
+                    case "retrySend": retrySend(params, success, failure); return;
+                    case "confirmPin": confirmPin(params, success, failure); return;
                     case "receive": beginReceive(params); break;
-                    case "retryItem": retryItem(params); break;
-                    case "finish": finish(required(params, "flowId")); break;
+                    case "retryItem": retryItem(params, success, failure); return;
+                    case "cancel": cancel(requireFlow(required(params, "flowId"))); break;
+                    case "finish": finish(requireFlow(required(params, "flowId")),
+                        params.has("cancelActive") && params.get("cancelActive").getAsBoolean()); break;
                     case "forget":
-                        if (flow != null && !terminal(flow)) throw new IllegalStateException("Finish the current transfer first.");
-                        trusts.remove(required(params, "deviceId"));
+                        synchronized (this) {
+                            if (flows.stream().anyMatch(current -> !terminal(current))) {
+                                throw new IllegalStateException("Finish the current transfer first.");
+                            }
+                            trusts.remove(required(params, "deviceId"));
+                        }
                         break;
                     case "dismiss":
-                        if (flow != null && text(flow.payload, "id", "").equals(text(params, "id", ""))) {
-                            throw new IllegalStateException("Finish the current transfer first.");
+                        String payloadId = required(params, "id");
+                        synchronized (this) {
+                            if (flows.stream().anyMatch(current -> payloadId.equals(text(current.payload, "id", "")))) {
+                                throw new IllegalStateException("Finish the current transfer first.");
+                            }
+                            shares.dismiss(payloadId);
                         }
-                        shares.dismiss(required(params, "id"));
                         break;
                     case "dismissLink": shares.dismissLink(required(params, "link")); break;
                     case "clearError": shares.clearError(); break;
@@ -177,30 +168,36 @@ public final class SessionController {
                 }
                 publish();
                 success.accept(snapshot());
+            } catch (Exception exception) { failure.accept(exception); }
+        });
+    }
+
+    private void runTransfer(Flow current, TransferOperation operation, boolean confirmingPin,
+                             Consumer<JsonObject> success, Consumer<Exception> failure) {
+        current.running = true;
+        transfers.execute(() -> {
+            Exception error = null;
+            try {
+                ensureCurrent(current);
+                operation.run();
             } catch (Exception exception) {
-                Flow current = flow;
-                boolean ownsFlow = ("send".equals(method) || "receive".equals(method) || "retrySend".equals(method))
-                    ? current != before : confirmingPin && current == before &&
-                        current.id.equals(text(params, "flowId", ""));
-                if (current != null && !current.canceled &&
-                    ownsFlow &&
-                    ("send".equals(method) || "retrySend".equals(method) || "receive".equals(method) || "confirmPin".equals(method))) {
-                    boolean wrongPin = "confirmPin".equals(method) &&
-                        (exception instanceof IllegalArgumentException && !text(params, "pin", "").matches("\\d{4}") ||
-                            exception instanceof ProtocolException &&
-                            "PIN_MISMATCH_OR_REJECTED".equals(((ProtocolException) exception).errorCode));
+                error = exception;
+            }
+            synchronized (this) {
+                current.running = false;
+                if (error != null) {
+                    String code = error instanceof ProtocolException ? ((ProtocolException) error).errorCode : null;
+                    String message = error.getMessage();
                     update(current, state -> {
-                        state.addProperty("phase", wrongPin ? "pin" : "failed");
-                        state.addProperty("message", exception.getMessage());
-                        if (exception instanceof ProtocolException) {
-                            state.addProperty("errorCode", ((ProtocolException) exception).errorCode);
-                        }
-                        state.addProperty("trustInvalid", exception instanceof ProtocolException &&
-                            "TRUSTED_KEY_NOT_FOUND".equals(((ProtocolException) exception).errorCode));
+                        state.addProperty("phase", confirmingPin && "PIN_MISMATCH_OR_REJECTED".equals(code) ? "pin" : "failed");
+                        state.addProperty("message", message);
+                        if (code != null) state.addProperty("errorCode", code);
+                        state.addProperty("trustInvalid", "TRUSTED_KEY_NOT_FOUND".equals(code));
                     });
                 }
-                failure.accept(exception);
             }
+            if (error == null) success.accept(snapshot());
+            else failure.accept(error);
         });
     }
 
@@ -230,23 +227,28 @@ public final class SessionController {
         discovery = null;
     }
 
-    private void beginSend(JsonObject params) throws Exception {
-        requireIdle();
+    private synchronized void beginSend(JsonObject params, Consumer<JsonObject> success, Consumer<Exception> failure) {
+        if (!flows.isEmpty()) throw new IllegalStateException("Finish and close the current share first.");
         JsonObject endpoint = params.getAsJsonObject("device");
         validateEndpoint(endpoint);
         JsonObject payload = shares.payload(required(params, "payloadId"));
         Flow current = new Flow("send", UUID.randomUUID().toString(), endpoint, payload);
-        flow = current;
+        flows.add(current);
         publish();
+        runTransfer(current, () -> sendOrPair(current, false), false, success, failure);
+    }
+
+    private void sendOrPair(Flow current, boolean pairAgain) throws Exception {
         checkFeatures(current);
         ensureCurrent(current);
+        JsonObject endpoint = current.endpoint;
         String endpointId = text(endpoint, "id", "");
         String knownId = "";
         for (JsonElement raw : trusts.list()) {
             JsonObject peer = raw.getAsJsonObject();
             if (endpointId.equals(text(peer, "endpointId", ""))) knownId = required(peer, "deviceId");
         }
-        if (!knownId.isEmpty() && !params.has("pairAgain")) {
+        if (!knownId.isEmpty() && !pairAgain) {
             current.peer = trusts.certificate(knownId);
             current.host = hosts(endpoint).get(0);
             send(current);
@@ -282,49 +284,53 @@ public final class SessionController {
         update(current, state -> state.addProperty("phase", "connecting"));
     }
 
-    private void confirmPin(JsonObject params) throws Exception {
+    private synchronized void confirmPin(JsonObject params, Consumer<JsonObject> success, Consumer<Exception> failure) {
         Flow current = requireFlow(required(params, "flowId"));
-        if (!"pin".equals(text(current.state, "phase", ""))) throw new IllegalStateException("No share is waiting for a PIN.");
+        if (current.running || !"pin".equals(text(current.state, "phase", ""))) {
+            throw new IllegalStateException("No share is waiting for a PIN.");
+        }
         String pin = required(params, "pin");
         if (!pin.matches("\\d{4}")) throw new IllegalArgumentException("Enter the four-digit PIN shown on your computer.");
-        current.peer = current.trust.confirm(pin);
-        ensureCurrent(current);
-        trusts.save(text(current.endpoint, "name", "Computer"), text(current.endpoint, "id", ""), current.peer);
-        send(current);
+        runTransfer(current, () -> {
+            current.peer = current.trust.confirm(pin);
+            ensureCurrent(current);
+            trusts.save(text(current.endpoint, "name", "Computer"), text(current.endpoint, "id", ""), current.peer);
+            send(current);
+        }, true, success, failure);
     }
 
-    private void retrySend(JsonObject params) throws Exception {
+    private synchronized void retrySend(JsonObject params, Consumer<JsonObject> success, Consumer<Exception> failure) {
         Flow previous = requireFlow(required(params, "flowId"));
         if (!"send".equals(previous.mode) || !terminal(previous)) throw new IllegalStateException("This share cannot be sent again right now.");
-        previous.canceled = true;
-        if (previous.featureQuery != null) previous.featureQuery.close();
-        if (previous.transfer != null) previous.transfer.close();
-        if (previous.trust != null) previous.trust.close();
-        JsonObject retry = new JsonObject();
-        retry.add("device", previous.endpoint);
-        retry.addProperty("payloadId", required(previous.payload, "id"));
-        if (params.has("pairAgain") && params.get("pairAgain").getAsBoolean()) retry.addProperty("pairAgain", true);
-        flow = null;
-        beginSend(retry);
+        boolean pairAgain = params.has("pairAgain") && params.get("pairAgain").getAsBoolean();
+        Flow current = new Flow("send", UUID.randomUUID().toString(), previous.endpoint, previous.payload);
+        stop(previous);
+        flows.set(flows.indexOf(previous), current);
+        publish();
+        runTransfer(current, () -> sendOrPair(current, pairAgain), false, success, failure);
     }
 
-    private void beginReceive(JsonObject params) throws Exception {
+    private synchronized void beginReceive(JsonObject params) {
         JsonObject endpoint = params.getAsJsonObject("link");
         validateEndpoint(endpoint);
         String secret = required(endpoint, "optCode");
-        Flow current = new Flow("receive", required(endpoint, "sessionId"), endpoint, new JsonObject());
-        synchronized (this) {
-            if (flow != null) finish(flow.id);
-            flow = current;
-            publish();
-        }
+        String sessionId = required(endpoint, "sessionId");
+        if (flows.stream().anyMatch(existing -> "receive".equals(existing.mode) && sessionId.equals(existing.sessionId))) return;
+        Flow current = new Flow("receive", sessionId, endpoint, new JsonObject());
+        flows.add(current);
+        runTransfer(current, () -> receive(current, secret), false, result -> {}, error -> {});
+    }
+
+    private void receive(Flow current, String secret) throws Exception {
+        JsonObject endpoint = current.endpoint;
         pair(current);
         current.peer = current.trust.confirm(secret);
         ensureCurrent(current);
         String peerName = current.peer.getSubjectX500Principal().getName();
         String endpointId = "";
-        if (discovery != null) {
-            for (JsonElement raw : discovery.snapshot()) {
+        DiscoveryService service = discovery;
+        if (service != null) {
+            for (JsonElement raw : service.snapshot()) {
                 JsonObject device = raw.getAsJsonObject();
                 if (device.get("tlsPort").getAsInt() == endpoint.get("tlsPort").getAsInt() &&
                     hosts(device).stream().anyMatch(hosts(endpoint)::contains)) {
@@ -451,10 +457,13 @@ public final class SessionController {
                 }
                 shares.remove(handle);
             }
-            update(current, state -> {
-                if (file) item.addProperty("handle", completedHandle);
-                item.addProperty("status", "completed");
-            });
+            synchronized (this) {
+                ensureCurrent(current);
+                update(current, state -> {
+                    if (file) item.addProperty("handle", completedHandle);
+                    item.addProperty("status", "completed");
+                });
+            }
         } catch (Exception exception) {
             if (handle != null) shares.remove(handle);
             if (current.canceled) return;
@@ -465,23 +474,27 @@ public final class SessionController {
         }
     }
 
-    private void retryItem(JsonObject params) throws Exception {
+    private synchronized void retryItem(JsonObject params, Consumer<JsonObject> success, Consumer<Exception> failure) {
         Flow current = requireFlow(required(params, "flowId"));
-        if (current.canceled || !"receive".equals(current.mode)) throw new IllegalStateException("This share cannot be retried.");
+        if (current.running || !"receive".equals(current.mode) || !"partial".equals(text(current.state, "phase", ""))) {
+            throw new IllegalStateException("This share cannot be retried.");
+        }
         int index = params.get("index").getAsInt();
         for (JsonElement raw : current.state.getAsJsonArray("items")) {
             JsonObject item = raw.getAsJsonObject();
             if (item.get("index").getAsInt() == index && "failed".equals(text(item, "status", ""))) {
                 update(current, state -> state.addProperty("phase", "receiving"));
-                receiveItem(current, item);
-                completeReceive(current);
+                runTransfer(current, () -> {
+                    receiveItem(current, item);
+                    completeReceive(current);
+                }, false, success, failure);
                 return;
             }
         }
         throw new IllegalArgumentException("No failed item can be retried.");
     }
 
-    private void completeReceive(Flow current) throws Exception {
+    private synchronized void completeReceive(Flow current) {
         if (current.canceled) return;
         boolean all = true;
         boolean any = false;
@@ -495,13 +508,23 @@ public final class SessionController {
         update(current, state -> state.addProperty("phase", completed ? "completed" : "partial"));
     }
 
-    private synchronized void finish(String flowId) throws Exception {
-        Flow current = requireFlow(flowId);
+    private synchronized void cancel(Flow current) {
+        if (!flows.contains(current) || terminal(current)) return;
+        stop(current);
+        current.state.addProperty("phase", "canceled");
+        current.state.addProperty("message", "The computer may already have received the item. Check before sending again.");
+        for (JsonElement raw : current.state.getAsJsonArray("items")) {
+            JsonObject item = raw.getAsJsonObject();
+            String status = text(item, "status", "");
+            if ("pending".equals(status) || "downloading".equals(status)) item.addProperty("status", "canceled");
+        }
+    }
+
+    private synchronized void finish(Flow current, boolean cancelActive) throws Exception {
+        if (!flows.contains(current)) throw new IllegalArgumentException("This session has ended.");
+        if (cancelActive) cancel(current);
         if (!terminal(current)) throw new IllegalStateException("Wait for the transfer to finish or cancel it first.");
-        current.canceled = true;
-        if (current.featureQuery != null) current.featureQuery.close();
-        if (current.transfer != null) current.transfer.close();
-        if (current.trust != null) current.trust.close();
+        if (!current.canceled) stop(current);
         if ("send".equals(current.mode)) {
             String errorCode = text(current.state, "errorCode", "");
             boolean beforeUpload = FeatureQueryClient.UNSUPPORTED.equals(errorCode) ||
@@ -513,17 +536,17 @@ public final class SessionController {
             JsonObject item = raw.getAsJsonObject();
             if (item.has("handle")) shares.retainForSharing(required(item, "handle"));
         }
-        flow = null;
+        flows.remove(current);
     }
 
     private synchronized void update(Flow current, Consumer<JsonObject> mutation) {
-        if (flow != current || current.canceled || "canceled".equals(text(current.state, "phase", ""))) return;
+        if (current.canceled) return;
         mutation.accept(current.state);
         publish();
     }
 
     private synchronized void progress(Flow current, long completed, long total, Consumer<JsonObject> mutation) {
-        if (flow != current || current.canceled || "canceled".equals(text(current.state, "phase", ""))) return;
+        if (current.canceled) return;
         mutation.accept(current.state);
         long now = android.os.SystemClock.elapsedRealtime();
         if (completed == 0 || completed == total || now - current.lastProgress >= 100) {
@@ -537,21 +560,31 @@ public final class SessionController {
         subscribers.forEach(subscriber -> subscriber.accept(event.deepCopy()));
     }
 
-    private void requireIdle() {
-        if (flow != null) throw new IllegalStateException("Finish and close the current share first.");
+    private Flow topFlow() {
+        return flows.isEmpty() ? null : flows.get(flows.size() - 1);
     }
 
-    private Flow requireFlow(String id) {
-        Flow current = flow;
-        if (current == null || !current.id.equals(id)) throw new IllegalArgumentException("This session has ended.");
-        return current;
+    private synchronized Flow requireFlow(String id) {
+        for (Flow current : flows) {
+            if (current.id.equals(id)) return current;
+        }
+        throw new IllegalArgumentException("This session has ended.");
+    }
+
+    private void stop(Flow current) {
+        current.canceled = true;
+        cancellation.execute(() -> closeClients(current));
+    }
+
+    private void closeClients(Flow current) {
+        if (current.featureQuery != null) current.featureQuery.close();
+        if (current.transfer != null) current.transfer.close();
+        if (current.trust != null) current.trust.close();
     }
 
     private void ensureCurrent(Flow current) throws java.io.IOException {
-        if (flow != current || current.canceled) {
-            if (current.featureQuery != null) current.featureQuery.close();
-            if (current.transfer != null) current.transfer.close();
-            if (current.trust != null) current.trust.close();
+        if (current.canceled) {
+            closeClients(current);
             throw new java.io.IOException("Share canceled.");
         }
     }

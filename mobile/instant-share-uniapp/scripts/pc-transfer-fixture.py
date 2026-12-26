@@ -32,7 +32,7 @@ from instant_sharing.https_bootstrap import _build_app as build_http_app
 from instant_sharing.contracts import FEATURES_PATH, TRUST_HANDSHAKE_PATH
 from fastapi.responses import JSONResponse, StreamingResponse
 from instant_sharing.https_tls_server import InstantShareTLSServer, _build_tls_app as build_tls_app
-from instant_sharing.contracts import TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH
+from instant_sharing.contracts import TRANSFER_DOWNLOAD_PATH, TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH
 from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
 from instant_sharing.qr_trigger_handler import QRTriggerHandler
 from instant_sharing.session import InstantShareSessionRegistry
@@ -131,6 +131,7 @@ def run(directory: Path) -> None:
     advertised = "--advertise" in sys.argv
     host = "0.0.0.0" if advertised or "--listen" in sys.argv else "127.0.0.1"
     feature_mode = {"value": "supported"}
+    paused_download = threading.Event()
     counts = {"featureQueries": 0, "handshakes": 0, "uploadRequests": 0}
     http = InstantShareHTTPServer(
         host=host, port=0,
@@ -152,6 +153,10 @@ def run(directory: Path) -> None:
                 feature_mode["value"] = mode
             if self.path == "/restore/partial":
                 retry_source.write_bytes(source.read_bytes())
+            if self.path == "/pause-download":
+                paused_download.set()
+            if self.path == "/resume-download":
+                paused_download.clear()
             if self.path.startswith("/refresh/"):
                 kind = self.path.removeprefix("/refresh/")
                 if kind not in bodies:
@@ -227,9 +232,13 @@ def run(directory: Path) -> None:
         app = build_tls_app(deps)
 
         @app.middleware("http")
-        async def count_uploads(request, call_next):
+        async def observe_transfers(request, call_next):
             if request.url.path in (TRANSFER_FILE_PATH, TRANSFER_IMAGE_PATH):
                 counts["uploadRequests"] += 1
+            if (request.url.path.startswith(TRANSFER_DOWNLOAD_PATH + "/") and
+                    request.headers.get("X-Session-Id") == links["cancellation"]["sessionId"]):
+                while paused_download.is_set():
+                    await asyncio.sleep(0.05)
             return await call_next(request)
 
         return app

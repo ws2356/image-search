@@ -54,14 +54,12 @@ final class ShareViewController: UIViewController {
     }
 
     @objc private func closeShare() {
-        if let flow = child?.controller?.flow, !flow.terminal {
+        if child?.controller?.hasActiveTransfer == true {
             let alert = UIAlertController(title: "Cancel this share?", message: "The computer may already have received the item. Check before sending again.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "Keep Sharing", style: .cancel))
             alert.addAction(UIAlertAction(title: "Cancel Share and Close", style: .destructive) { [weak self] _ in
-                Task { @MainActor in
-                    _ = try? await self?.child?.controller?.handle("cancel", params: ["flowId": flow.id])
-                    self?.complete()
-                }
+                self?.child?.controller?.cancelAll()
+                self?.complete()
             })
             present(alert, animated: true)
         } else { complete() }

@@ -28,9 +28,10 @@ final class TrustRepository {
     }
 
     func reload() async throws {
+        let loaded = try await identity.loadAllPeerCertificates()
         let endpoints = defaults.dictionary(forKey: "snapget.uniapp.endpoints") as? [String: String] ?? [:]
         certificates = [:]
-        peers = try await identity.loadAllPeerCertificates().compactMap { certificate in
+        peers = loaded.compactMap { certificate in
             guard let id = certificate.deviceUUIDFromExtension(KeychainAppIdentityProvider.deviceIdOID) else { return nil }
             certificates[id] = certificate
             return Peer(deviceId: id, name: certificate.commonName ?? "Computer", endpointId: endpoints[id] ?? "")

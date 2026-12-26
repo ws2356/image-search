@@ -277,15 +277,8 @@ public final class PlatformInstrumentation extends Instrumentation {
             request(controller, "finish", finish);
         }
         for (String kind : Arrays.asList("text", "html", "link")) {
-            JsonObject inlineLink = fixture.getAsJsonObject("links").getAsJsonObject(kind).deepCopy();
-            inlineLink.add("hosts", hosts);
-            inlineLink.addProperty("httpPort", fixture.get("httpPort").getAsInt());
-            inlineLink.addProperty("tlsPort", fixture.get("tlsPort").getAsInt());
-            inlineLink.addProperty("deviceId", fixture.get("deviceId").getAsString());
-            JsonObject inline = new JsonObject();
-            inline.add("link", inlineLink);
-            JsonObject current = request(controller, "receive", inline).getAsJsonObject("flow");
-            check("completed".equals(current.get("phase").getAsString()), "Inline QR receiving must finish");
+            JsonObject current = beginReceive(controller, fixture, kind, hosts);
+            current = awaitFlow(controller, current, "completed");
             check(current.getAsJsonArray("items").size() == 1, "Single item must use the shared result list");
             JsonObject item = current.getAsJsonArray("items").get(0).getAsJsonObject();
             check(kind.equals(item.get("type").getAsString()) && "completed".equals(item.get("status").getAsString()),
@@ -295,16 +288,7 @@ public final class PlatformInstrumentation extends Instrumentation {
             finish.addProperty("flowId", current.get("id").getAsString());
             request(controller, "finish", finish);
         }
-        JsonObject link = fixture.getAsJsonObject("links").getAsJsonObject("batch").deepCopy();
-        link.add("hosts", hosts);
-        link.addProperty("httpPort", fixture.get("httpPort").getAsInt());
-        link.addProperty("tlsPort", fixture.get("tlsPort").getAsInt());
-        link.addProperty("deviceId", fixture.get("deviceId").getAsString());
-        JsonObject receive = new JsonObject();
-        receive.add("link", link);
-        JsonObject state = request(controller, "receive", receive);
-        JsonObject current = state.getAsJsonObject("flow");
-        check("completed".equals(current.get("phase").getAsString()), "QR receiving must finish");
+        JsonObject current = awaitFlow(controller, beginReceive(controller, fixture, "batch", hosts), "completed");
         check(current.getAsJsonArray("items").size() == 2, "Mixed result list must preserve batch entries");
         for (com.google.gson.JsonElement raw : current.getAsJsonArray("items")) {
             JsonObject item = raw.getAsJsonObject();
@@ -315,10 +299,53 @@ public final class PlatformInstrumentation extends Instrumentation {
         JsonObject finish = new JsonObject();
         finish.addProperty("flowId", current.get("id").getAsString());
         request(controller, "finish", finish);
+
+        JsonObject fresh = fixture(fixtureUrl + "/refresh/text");
+        fixture(fixtureUrl + "/pause-download");
+        try {
+            JsonObject previous = awaitFlow(controller, beginReceive(controller, fresh, "cancellation", hosts), "receiving");
+            JsonObject next = awaitFlow(controller, beginReceive(controller, fresh, "text", hosts), "completed");
+            finish.addProperty("flowId", next.get("id").getAsString());
+            JsonObject restored = request(controller, "finish", finish).getAsJsonObject("flow");
+            check(previous.get("id").equals(restored.get("id")), "Done must restore the previous transfer");
+            check("receiving".equals(restored.get("phase").getAsString()), "The previous download must remain active");
+            fixture(fixtureUrl + "/resume-download");
+            awaitFlow(controller, previous, "completed");
+            finish.addProperty("flowId", previous.get("id").getAsString());
+            check(!request(controller, "finish", finish).has("flow"), "The last Done must return home");
+        } finally {
+            fixture(fixtureUrl + "/resume-download");
+        }
         request(controller, "forget", forget);
         Bundle progress = new Bundle();
         progress.putString("stream", "PASS: PIN retry, reentry rejection, trusted revisit, inline and batch QR receive against real PC routes\n");
         sendStatus(0, progress);
+    }
+
+    private static JsonObject beginReceive(SessionController controller, JsonObject fixture, String kind, JsonArray hosts) throws Exception {
+        JsonObject link = fixture.getAsJsonObject("links").getAsJsonObject(kind).deepCopy();
+        link.add("hosts", hosts);
+        link.addProperty("httpPort", fixture.get("httpPort").getAsInt());
+        link.addProperty("tlsPort", fixture.get("tlsPort").getAsInt());
+        link.addProperty("deviceId", fixture.get("deviceId").getAsString());
+        JsonObject params = new JsonObject();
+        params.add("link", link);
+        return request(controller, "receive", params).getAsJsonObject("flow");
+    }
+
+    private static JsonObject awaitFlow(SessionController controller, JsonObject previous, String phase) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000;
+        JsonObject snapshot;
+        do {
+            snapshot = controller.snapshot().getAsJsonObject("flow");
+            if (snapshot != null && previous.get("id").equals(snapshot.get("id"))) {
+                String currentPhase = snapshot.get("phase").getAsString();
+                if (phase.equals(currentPhase)) return snapshot;
+                if ("failed".equals(currentPhase)) break;
+            }
+            Thread.sleep(50);
+        } while (System.currentTimeMillis() < deadline);
+        throw new AssertionError("Expected " + phase + " but found " + snapshot);
     }
 
     private static JsonObject accept(SessionController controller, Intent intent) throws Exception {

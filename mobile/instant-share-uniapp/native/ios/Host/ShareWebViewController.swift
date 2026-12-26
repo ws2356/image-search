@@ -161,7 +161,7 @@ class ShareWebViewController: UIViewController, WKScriptMessageHandler, WKNaviga
             return [:]
         }
         let snapshot = try await controller.handle(method, params: params)
-        if method == "finish", let onFinish { onFinish() }
+        if method == "finish", snapshot.flow == nil { onFinish?() }
         return try snapshot.jsonObject()
     }
 

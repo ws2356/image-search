@@ -28,12 +28,20 @@ const sources = [
   { name: "Paste from Clipboard", source: "clipboard" as const },
 ];
 const previews = ref<Record<number, string>>({});
-const confirmation = ref<{ title: string; message: string; resolve: (confirmed: boolean) => void }>();
+const confirmation = ref<{
+  title: string;
+  message: string;
+  confirmText: string;
+  cancelText: string;
+  resolve: (confirmed: boolean) => void;
+}>();
 const dialogOpen = computed(() => !!confirmation.value);
 const phases = { checking: "Checking computer compatibility", connecting: "Connecting to computer", pin: "Verify Computer", sending: "Sending", receiving: "Receiving", completed: "Share Complete", partial: "Some items could not be received", failed: "Share Failed", canceled: "Share Canceled" };
 const statuses = { pending: "Waiting", downloading: "Receiving", completed: "Complete", failed: "Failed", canceled: "Canceled" };
 const payload = computed(() => state.snapshot.inbox.find((item) => item.id === state.selectedPayloadId));
 const active = computed(() => isTransferActive(flow.value));
+const flowBusy = computed(() => !!flow.value && controller.isFlowBusy(flow.value.id));
+const scanDisabled = computed(() => !state.available || state.scanning || state.startingReceive || state.preparingContent);
 const flowIcons: Record<string, string> = { completed: "passed", partial: "warning-o", failed: "close", canceled: "revoke" };
 const flowIcon = computed(() => flowIcons[flow.value?.phase ?? ""] ?? "exchange");
 const percent = (completed: number, total: number) => total > 0 ? Math.min(100, Math.round(completed / total * 100)) : 0;
@@ -42,11 +50,9 @@ watch(() => flow.value?.id, () => {
   pin.value = "";
   previews.value = {};
   resolveConfirmation(false);
-  if (flow.value?.mode === "receive") {
-    settingsOpen.value = false;
-    sourcePickerOpen.value = false;
-    void nextTick(() => window.scrollTo(0, 0));
-  }
+  settingsOpen.value = false;
+  sourcePickerOpen.value = false;
+  void nextTick(() => window.scrollTo(0, 0));
 });
 
 async function refresh() {
@@ -67,9 +73,13 @@ async function cancel() {
     if (flow.value?.id === current.id && isTransferActive(flow.value)) await controller.action("cancel", { flowId: current.id });
   }
 }
-function confirm(title: string, message: string): Promise<boolean> {
+function confirm(
+  title: string,
+  message: string,
+  { confirmText = "Confirm", cancelText = "Go Back" } = {},
+): Promise<boolean> {
   if (confirmation.value) return Promise.resolve(false);
-  return new Promise((resolve) => { confirmation.value = { title, message, resolve }; });
+  return new Promise((resolve) => { confirmation.value = { title, message, confirmText, cancelText, resolve }; });
 }
 function resolveConfirmation(confirmed: boolean) {
   const current = confirmation.value;
@@ -77,7 +87,13 @@ function resolveConfirmation(confirmed: boolean) {
   current?.resolve(confirmed);
 }
 async function finish() {
-  if (flow.value) await controller.action("finish", { flowId: flow.value.id });
+  const current = flow.value;
+  if (!current) return;
+  const cancelActive = isTransferActive(current);
+  if (cancelActive && !await confirm("Cancel this share and go back?", "This stops the current transfer.", {
+    confirmText: "Cancel Share and Go Back", cancelText: "Keep Sharing",
+  })) return;
+  if (flow.value?.id === current.id) await controller.action("finish", { flowId: current.id, cancelActive });
 }
 async function retrySend() {
   const current = flow.value;
@@ -103,8 +119,7 @@ controller.onBack = () => {
   if (sourcePickerOpen.value) { sourcePickerOpen.value = false; return; }
   if (dialogOpen.value) return;
   if (settingsOpen.value) { settingsOpen.value = false; return; }
-  if (active.value) void cancel();
-  else if (flow.value) void finish();
+  if (flow.value) void finish();
 };
 onMounted(() => {
   document.addEventListener("UniAppJSBridgeReady", refresh);
@@ -122,7 +137,7 @@ onUnmounted(() => {
     <header v-if="!settingsOpen" class="brand">
       <img class="brand-mark" :src="appIcon" alt="" width="48" height="48">
       <div class="brand-copy"><h1>SnapGet</h1><p>Share between phone and computer</p></div>
-      <VanButton class="settings-button" icon="setting-o" aria-label="Settings" @click="settingsOpen = true" />
+      <VanButton v-if="!flow" class="settings-button" icon="setting-o" aria-label="Settings" @click="settingsOpen = true" />
     </header>
     <VanNoticeBar v-if="!state.available" wrapable role="status">
       Open SnapGet to share. This browser view is a preview.
@@ -135,6 +150,10 @@ onUnmounted(() => {
     </section>
     <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy || active" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
     <section v-else-if="flow" :key="flow.id" class="flow" aria-label="Current Share">
+      <nav class="flow-navigation" aria-label="Share navigation">
+        <VanButton icon="arrow-left" aria-label="Back" plain :disabled="dialogOpen" @click="finish">Back</VanButton>
+        <VanButton icon="scan" aria-label="Scan QR Code" plain :disabled="scanDisabled || dialogOpen" @click="controller.scan()">Scan QR Code</VanButton>
+      </nav>
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>
         <h2>{{ phases[flow.phase] }}</h2>
@@ -146,7 +165,7 @@ onUnmounted(() => {
         <label for="pin">Enter the four-digit PIN shown on your computer</label>
         <p class="muted">SnapGet will remember this computer after you verify it.</p>
         <VanField id="pin" v-model="pin" type="digit" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" required placeholder="0000" aria-label="Four-digit PIN" />
-        <VanButton block type="primary" :loading="state.busy" :disabled="!/^\d{4}$/.test(pin)" native-type="submit">Confirm and Send</VanButton>
+        <VanButton block type="primary" :loading="flowBusy" :disabled="!/^\d{4}$/.test(pin)" native-type="submit">Confirm and Send</VanButton>
       </form>
       <div v-if="flow.mode === 'send' && flow.phase === 'sending'" class="card">
         <p v-if="flow.itemCount">Sent {{ flow.sentItems ?? 0 }} of {{ flow.itemCount }}</p>
@@ -179,7 +198,7 @@ onUnmounted(() => {
                   <VanButton size="small" plain type="primary" icon="share-o" @click="controller.itemAction('shareItem', item.index)">Share Item</VanButton>
                 </div>
               </template>
-              <VanButton v-if="item.status === 'failed' && flow.phase === 'partial'" size="small" plain type="primary" :disabled="state.busy" @click="controller.action('retryItem', { flowId: flow.id, index: item.index })">Retry Item</VanButton>
+              <VanButton v-if="item.status === 'failed' && flow.phase === 'partial'" size="small" plain type="primary" :disabled="flowBusy" @click="controller.action('retryItem', { flowId: flow.id, index: item.index })">Retry Item</VanButton>
             </article>
           </li>
         </ol>
@@ -187,9 +206,9 @@ onUnmounted(() => {
       <div class="flow-actions">
         <VanButton v-if="active" block plain :disabled="dialogOpen" @click="cancel">Cancel Share</VanButton>
         <template v-else>
-          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="state.busy" @click="retrySend">{{ isFeatureQueryFailure(flow) ? "Retry" : flow.trustInvalid ? "Pair Again and Send" : "Send Again" }}</VanButton>
-          <VanButton v-if="flow.mode === 'send' && isFeatureQueryFailure(flow)" block plain :disabled="state.busy" @click="finish">Back to Computers</VanButton>
-          <VanButton v-if="!isFeatureQueryFailure(flow)" block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" @click="finish">Done</VanButton>
+          <VanButton v-if="flow.mode === 'send' && flow.phase === 'failed'" block type="primary" :disabled="flowBusy" @click="retrySend">{{ isFeatureQueryFailure(flow) ? "Retry" : flow.trustInvalid ? "Pair Again and Send" : "Send Again" }}</VanButton>
+          <VanButton v-if="flow.mode === 'send' && isFeatureQueryFailure(flow)" block plain :disabled="flowBusy" @click="finish">Back to Computers</VanButton>
+          <VanButton v-if="!isFeatureQueryFailure(flow)" block :type="flow.phase === 'failed' && flow.mode === 'send' ? 'default' : 'primary'" :disabled="flowBusy" @click="finish">Done</VanButton>
         </template>
       </div>
     </section>
@@ -203,7 +222,7 @@ onUnmounted(() => {
       </section>
       <section class="card" aria-label="Receive from Computer">
         <h2>Receive from Computer</h2><p class="muted">Scan the QR code shown on your computer.</p>
-        <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy || state.scanning" @click="controller.scan()">Scan QR Code</VanButton>
+        <VanButton block type="primary" icon="scan" :disabled="scanDisabled" @click="controller.scan()">Scan QR Code</VanButton>
         <article v-if="state.linkAwaitingRetry" class="pending-link">
           <p>Couldn’t start receiving this share.</p>
           <div class="item-actions">
@@ -250,7 +269,7 @@ onUnmounted(() => {
     </template>
     <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="Choose Content to Send" cancel-text="Cancel" close-on-click-action safe-area-inset-bottom @select="selectContent" />
     <VanDialog :show="dialogOpen" :title="confirmation?.title" :message="confirmation?.message" show-cancel-button
-      confirm-button-text="Confirm" cancel-button-text="Go Back" teleport="body"
+      :confirm-button-text="confirmation?.confirmText" :cancel-button-text="confirmation?.cancelText" teleport="body"
       @confirm="resolveConfirmation(true)" @update:show="resolveConfirmation(false)" />
   </main>
 </template>

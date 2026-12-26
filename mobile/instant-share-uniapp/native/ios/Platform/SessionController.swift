@@ -8,15 +8,28 @@ import Foundation
 
 @MainActor
 final class SessionController {
+    private final class Session {
+        var state: TransferFlow
+        let endpoint: Endpoint
+        let payload: OutboundPayload?
+        let client: TransferClient
+        var operation: Task<Void, Never>?
+
+        init(mode: String, endpoint: Endpoint, payload: OutboundPayload? = nil, client: TransferClient) {
+            state = TransferFlow(id: UUID().uuidString, mode: mode, name: endpoint.name)
+            self.endpoint = endpoint
+            self.payload = payload
+            self.client = client
+        }
+    }
+
     let shares: ShareStore
     let trusts: TrustRepository
     var onEvent: ((Any) -> Void)?
     private var revision = 0
-    private(set) var flow: TransferFlow?
-    private var endpoint: Endpoint?
-    private var payload: OutboundPayload?
-    private var client: TransferClient?
-    private var operation: Task<Void, Never>?
+    private var sessions: [Session] = []
+    var flow: TransferFlow? { sessions.last?.state }
+    var hasActiveTransfer: Bool { sessions.contains { !$0.state.terminal } }
     private var initialized = false
     private var initialization: Task<Void, Error>?
     private let browser = InstantShareMDNSBrowser()
@@ -63,7 +76,9 @@ final class SessionController {
     }
 
     func accept(_ envelopes: [InstantSharePayloadEnvelope]) throws {
-        if try shares.accept(envelopes), flow?.terminal == true { try finish() }
+        if try shares.accept(envelopes), sessions.count == 1, let session = sessions.last, session.state.terminal {
+            try finish(session)
+        }
         publish()
     }
 
@@ -77,6 +92,11 @@ final class SessionController {
     }
 
     func suspendDiscovery() { Task { await browser.stopBrowsing() } }
+
+    func cancelAll() {
+        for session in sessions { cancel(session) }
+        publish()
+    }
 
     func handle(_ method: String, params: [String: Any]) async throws -> Snapshot {
         try await initialize()
@@ -93,20 +113,19 @@ final class SessionController {
             }
             beginSend(payload, endpoint: endpoint, pairAgain: false)
         case "confirmPin":
-            try requireFlow(params)
-            guard flow?.phase == "pin", operation == nil else { throw NativeFailure(message: "No share is waiting for a PIN.") }
+            let session = try requireSession(params)
+            guard session.state.phase == "pin", session.operation == nil else { throw NativeFailure(message: "No share is waiting for a PIN.") }
             let pin = try required(params, "pin")
             guard pin.count == 4, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else {
                 throw NativeFailure(message: "Enter the four-digit PIN shown on your computer.")
             }
-            launch { [self] in
-                guard let client, let endpoint else { return }
-                let pem = try await client.confirm(pin)
+            launch(session) { [self] in
+                let pem = try await session.client.confirm(pin)
                 try Task.checkCancellation()
-                let certificate = try await trusts.save(pem: pem, endpoint: endpoint)
-                try await client.connect(certificate: certificate)
+                let certificate = try await trusts.save(pem: pem, endpoint: session.endpoint)
+                try await session.client.connect(certificate: certificate)
                 try Task.checkCancellation()
-                try await upload()
+                try await upload(session)
             }
         case "receive":
             let endpoint = try decode(Endpoint.self, from: params["link"] ?? [:])
@@ -114,70 +133,59 @@ final class SessionController {
             guard let sessionID = endpoint.sessionId, !sessionID.isEmpty, let secret = endpoint.optCode, !secret.isEmpty else {
                 throw NativeFailure(message: "The share details are incomplete. Scan the QR code again.")
             }
-            if flow != nil { try finish() }
-            self.endpoint = endpoint
-            payload = nil
-            flow = TransferFlow(id: UUID().uuidString, mode: "receive", name: endpoint.name)
-            client = TransferClient(identity: trusts.identity, endpoint: endpoint, sessionID: sessionID)
-            launch { [self] in
-                guard let client else { return }
+            if sessions.contains(where: { $0.endpoint.sessionId == sessionID }) { break }
+            let client = TransferClient(identity: trusts.identity, endpoint: endpoint, sessionID: sessionID)
+            let session = Session(mode: "receive", endpoint: endpoint, client: client)
+            sessions.append(session)
+            launch(session) { [self] in
                 try await client.handshake(payloadType: "text")
                 let pem = try await client.confirm(secret)
                 try Task.checkCancellation()
                 let certificate = try await trusts.save(pem: pem, endpoint: endpoint)
-                flow?.name = certificate.commonName ?? endpoint.name
+                try Task.checkCancellation()
+                session.state.name = certificate.commonName ?? endpoint.name
                 try await client.connect(certificate: certificate)
                 let items = try await client.manifest()
                 try Task.checkCancellation()
-                flow?.items = items
-                flow?.phase = "receiving"
+                session.state.items = items
+                session.state.phase = "receiving"
                 publish()
-                let indices = flow?.items.map(\.index) ?? []
-                for index in indices {
+                for item in items {
                     try Task.checkCancellation()
-                    await receiveItem(index)
+                    await receiveItem(item.index, in: session)
                 }
-                completeReceive()
+                completeReceive(session)
             }
         case "retrySend":
-            try requireFlow(params)
-            guard flow?.terminal == true, let payload, let endpoint else {
+            let session = try requireSession(params)
+            guard session.state.terminal, let payload = session.payload,
+                  let position = sessions.firstIndex(where: { $0 === session }) else {
                 throw NativeFailure(message: "This share cannot be sent again right now.")
             }
-            client?.cancel()
-            beginSend(payload, endpoint: endpoint, pairAgain: params["pairAgain"] as? Bool == true)
+            session.client.cancel()
+            beginSend(payload, endpoint: session.endpoint, pairAgain: params["pairAgain"] as? Bool == true, replacing: position)
         case "retryItem":
-            try requireFlow(params)
-            guard operation == nil, flow?.mode == "receive", flow?.phase == "partial",
+            let session = try requireSession(params)
+            guard session.operation == nil, session.state.mode == "receive", session.state.phase == "partial",
                   let index = params["index"] as? Int,
-                  flow?.items.contains(where: { $0.index == index && $0.status == "failed" }) == true else {
+                  session.state.items.contains(where: { $0.index == index && $0.status == "failed" }) else {
                 throw NativeFailure(message: "This item cannot be retried right now.")
             }
-            flow?.phase = "receiving"
-            launch { [self] in await receiveItem(index); completeReceive() }
-        case "cancel":
-            try requireFlow(params)
-            operation?.cancel()
-            operation = nil
-            client?.cancel()
-            flow?.phase = "canceled"
-            flow?.message = "The computer may already have received the item. Check before sending again."
-            if let items = flow?.items {
-                flow?.items = items.map {
-                    var item = $0
-                    if ["pending", "downloading"].contains(item.status) { item.status = "canceled" }
-                    return item
-                }
+            session.state.phase = "receiving"
+            launch(session) { [self] in
+                await receiveItem(index, in: session)
+                completeReceive(session)
             }
+        case "cancel":
+            cancel(try requireSession(params))
         case "finish":
-            try requireFlow(params)
-            try finish()
+            try finish(requireSession(params), cancelActive: params["cancelActive"] as? Bool == true)
         case "forget":
-            guard flow == nil || flow?.terminal == true else { throw NativeFailure(message: "Finish the current transfer first.") }
+            guard !hasActiveTransfer else { throw NativeFailure(message: "Finish the current transfer first.") }
             try await trusts.forget(required(params, "deviceId"))
         case "dismiss":
             let id = try required(params, "id")
-            guard payload?.id != id || flow == nil else { throw NativeFailure(message: "Finish the current transfer first.") }
+            guard !sessions.contains(where: { $0.payload?.id == id }) else { throw NativeFailure(message: "Finish the current transfer first.") }
             shares.dismiss(id)
         case "dismissLink":
             let link = try required(params, "link")
@@ -190,173 +198,180 @@ final class SessionController {
     }
 
     func completedItem(_ params: [String: Any]) throws -> ReceivedItem {
-        try requireFlow(params)
+        let session = try requireSession(params)
         guard let index = params["index"] as? Int,
-              let item = flow?.items.first(where: { $0.index == index && $0.status == "completed" }) else {
+              let item = session.state.items.first(where: { $0.index == index && $0.status == "completed" }) else {
             throw NativeFailure(message: "This item is still being received.")
         }
         return item
     }
 
-    private func beginSend(_ payload: OutboundPayload, endpoint: Endpoint, pairAgain: Bool) {
-        self.payload = payload
-        self.endpoint = endpoint
-        flow = TransferFlow(id: UUID().uuidString, mode: "send", name: endpoint.name)
-        client = TransferClient(identity: trusts.identity, endpoint: endpoint, sessionID: UUID().uuidString)
-        launch { [self] in
-            guard let client else { return }
-            if payload.type == "file" { flow?.phase = "checking"; publish() }
+    private func beginSend(_ payload: OutboundPayload, endpoint: Endpoint, pairAgain: Bool, replacing position: Int? = nil) {
+        let client = TransferClient(identity: trusts.identity, endpoint: endpoint, sessionID: UUID().uuidString)
+        let session = Session(mode: "send", endpoint: endpoint, payload: payload, client: client)
+        if let position { sessions[position] = session }
+        else { sessions.append(session) }
+        launch(session) { [self] in
+            if payload.type == "file" { session.state.phase = "checking"; publish() }
             try await client.checkFeatures(payloadType: payload.type)
             try Task.checkCancellation()
-            flow?.phase = "connecting"
+            session.state.phase = "connecting"
             publish()
             if !pairAgain, let certificate = trusts.certificate(for: endpoint) {
                 try await client.connect(certificate: certificate)
-                try await upload()
+                try await upload(session)
             } else {
                 try await client.handshake(payloadType: payload.type)
                 try await client.requestPIN()
                 try Task.checkCancellation()
-                flow?.phase = "pin"
+                session.state.phase = "pin"
             }
         }
     }
 
-    private func launch(_ body: @escaping @MainActor () async throws -> Void) {
-        let id = flow?.id
-        operation = Task { [weak self] in
-            guard let self else { return }
+    private func launch(_ session: Session, _ body: @escaping @MainActor () async throws -> Void) {
+        session.operation = Task {
             do {
                 try Task.checkCancellation()
                 try await body()
             }
             catch {
-                guard flow?.id == id, flow?.phase != "canceled", !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 let failure = error as? NativeFailure
                 let wrongPIN: Bool
                 if let trustError = error as? InstantShareTrustClientError,
                    case .httpError(_, let code, _) = trustError {
                     wrongPIN = ["INVALID_PIN", "INVALID_PAIRING_AUTH", "PAIRING_AUTH_INVALID", "PIN_MISMATCH", "PIN_MISMATCH_OR_REJECTED"].contains(code)
                 } else { wrongPIN = false }
-                if flow?.phase == "pin", wrongPIN {
-                    flow?.message = "Incorrect PIN. Check the four-digit PIN on your computer and try again."
+                if session.state.phase == "pin", wrongPIN {
+                    session.state.message = "Incorrect PIN. Check the four-digit PIN on your computer and try again."
                 } else {
-                    flow?.phase = "failed"
-                    flow?.message = error.localizedDescription
-                    flow?.errorCode = failure?.code
-                    flow?.trustInvalid = failure?.code == "TRUSTED_KEY_NOT_FOUND"
+                    session.state.phase = "failed"
+                    session.state.message = error.localizedDescription
+                    session.state.errorCode = failure?.code
+                    session.state.trustInvalid = failure?.code == "TRUSTED_KEY_NOT_FOUND"
                 }
             }
-            guard flow?.id == id, flow?.phase != "canceled", !Task.isCancelled else { return }
-            operation = nil
+            guard !Task.isCancelled else { return }
+            session.operation = nil
             publish()
         }
         publish()
     }
 
-    private func upload() async throws {
+    private func upload(_ session: Session) async throws {
         try Task.checkCancellation()
-        guard let payload, let client else { throw NativeFailure(message: "The pending item is no longer available.") }
-        flow?.phase = "sending"
-        flow?.message = ""
+        guard let payload = session.payload else { throw NativeFailure(message: "The pending item is no longer available.") }
+        let client = session.client
+        session.state.phase = "sending"
+        session.state.message = ""
         publish()
-        let flowID = flow?.id
         if payload.attachments.isEmpty { try await client.sendText(payload.text ?? "") }
         else {
-            flow?.itemCount = payload.attachments.count
+            session.state.itemCount = payload.attachments.count
             for file in payload.attachments {
                 try Task.checkCancellation()
-                flow?.completed = 0
-                flow?.total = file.sizeBytes
+                session.state.completed = 0
+                session.state.total = file.sizeBytes
                 publish()
                 try await client.sendFile(file, url: shares.file(file.handle), count: payload.attachments.count,
-                    image: payload.type == "image") { [weak self] completed, total in
+                    image: payload.type == "image") { [weak self, weak session] completed, total in
                         Task { @MainActor in
-                            guard let self, self.flow?.id == flowID, self.flow?.phase == "sending" else { return }
-                            self.flow?.completed = completed
-                            self.flow?.total = total
+                            guard let self, let session, session.state.phase == "sending" else { return }
+                            session.state.completed = completed
+                            session.state.total = total
                             self.publish()
                         }
                     }
                 try Task.checkCancellation()
-                flow?.sentItems += 1
-                flow?.completed = file.sizeBytes
+                session.state.sentItems += 1
+                session.state.completed = file.sizeBytes
                 publish()
             }
         }
         try Task.checkCancellation()
         trusts.defaults.set(true, forKey: "snapget.uniapp.succeeded")
-        flow?.phase = "completed"
+        session.state.phase = "completed"
     }
 
-    private func receiveItem(_ index: Int) async {
-        guard let offset = flow?.items.firstIndex(where: { $0.index == index }),
-              let item = flow?.items[offset], let client else { return }
-        let flowID = flow?.id
-        flow?.items[offset].status = "downloading"
-        flow?.items[offset].error = nil
+    private func receiveItem(_ index: Int, in session: Session) async {
+        guard let offset = session.state.items.firstIndex(where: { $0.index == index }) else { return }
+        let item = session.state.items[offset]
+        session.state.items[offset].status = "downloading"
+        session.state.items[offset].error = nil
         publish()
         var handle: String?
         do {
             let allocation = try shares.allocate(filename: item.filename.isEmpty ? "content.txt" : item.filename)
             handle = allocation.0
-            let size = try await client.download(item, destination: allocation.1) { [weak self] completed, total in
+            let size = try await session.client.download(item, destination: allocation.1) { [weak self, weak session] completed, total in
                 Task { @MainActor in
-                    guard let self, self.flow?.id == flowID, self.flow?.phase == "receiving" else { return }
-                    self.flow?.items[offset].completed = completed
-                    self.flow?.items[offset].total = total
+                    guard let self, let session, session.state.items[offset].status == "downloading" else { return }
+                    session.state.items[offset].completed = completed
+                    session.state.items[offset].total = total
                     self.publish()
                 }
             }
             try Task.checkCancellation()
-            guard flow?.id == flowID else { throw CancellationError() }
-            if item.type == "file" { flow?.items[offset].handle = allocation.0 }
+            if item.type == "file" { session.state.items[offset].handle = allocation.0 }
             else { shares.remove(allocation.0) }
-            flow?.items[offset].completed = size
-            flow?.items[offset].total = size
-            flow?.items[offset].status = "completed"
+            session.state.items[offset].completed = size
+            session.state.items[offset].total = size
+            session.state.items[offset].status = "completed"
         } catch {
             if let handle { shares.remove(handle) }
-            guard !Task.isCancelled, flow?.id == flowID, flow?.phase != "canceled" else { return }
-            flow?.items[offset].status = "failed"
-            flow?.items[offset].error = error.localizedDescription
+            guard !Task.isCancelled else { return }
+            session.state.items[offset].status = "failed"
+            session.state.items[offset].error = error.localizedDescription
         }
         publish()
     }
 
-    private func completeReceive() {
-        guard flow?.phase != "canceled", !Task.isCancelled else { return }
-        let items = flow?.items ?? []
+    private func completeReceive(_ session: Session) {
+        guard !Task.isCancelled else { return }
+        let items = session.state.items
         if items.contains(where: { $0.status == "completed" }) {
             trusts.defaults.set(true, forKey: "snapget.uniapp.succeeded")
         }
-        flow?.phase = items.allSatisfy { $0.status == "completed" } ? "completed" : "partial"
+        session.state.phase = items.allSatisfy { $0.status == "completed" } ? "completed" : "partial"
     }
 
-    private func finish() throws {
-        guard flow?.terminal == true else { throw NativeFailure(message: "Wait for the transfer to finish or cancel it first.") }
-        operation?.cancel()
-        operation = nil
-        client?.cancel()
-        if let payload {
-            let beforeUpload = ["PC_FEATURE_UNSUPPORTED", "PC_FEATURE_QUERY_FAILED"].contains(flow?.errorCode ?? "") ||
-                flow?.phase == "canceled" && flow?.sentItems == 0 && payload.type == "file"
+    private func cancel(_ session: Session) {
+        guard !session.state.terminal else { return }
+        session.operation?.cancel()
+        session.operation = nil
+        session.client.cancel()
+        session.state.phase = "canceled"
+        session.state.message = "The computer may already have received the item. Check before sending again."
+        for index in session.state.items.indices {
+            if ["pending", "downloading"].contains(session.state.items[index].status) {
+                session.state.items[index].status = "canceled"
+            }
+        }
+    }
+
+    private func finish(_ session: Session, cancelActive: Bool = false) throws {
+        if cancelActive { cancel(session) }
+        guard session.state.terminal else { throw NativeFailure(message: "Wait for the transfer to finish or cancel it first.") }
+        session.client.cancel()
+        if let payload = session.payload {
+            let beforeUpload = ["PC_FEATURE_UNSUPPORTED", "PC_FEATURE_QUERY_FAILED"].contains(session.state.errorCode ?? "") ||
+                session.state.phase == "canceled" && session.state.sentItems == 0 && payload.type == "file"
             if !beforeUpload { shares.dismiss(payload.id) }
         }
         // Completed receive files remain available to the share sheet until the 24-hour cleanup.
-        flow = nil
-        client = nil
-        endpoint = nil
-        payload = nil
+        sessions.removeAll { $0 === session }
     }
 
     private func requireIdle() throws {
-        guard flow == nil, operation == nil else { throw NativeFailure(message: "Finish and close the current share first.") }
+        guard sessions.isEmpty else { throw NativeFailure(message: "Finish and close the current share first.") }
     }
 
-    private func requireFlow(_ params: [String: Any]) throws {
-        guard let flow, flow.id == (try required(params, "flowId")) else {
+    private func requireSession(_ params: [String: Any]) throws -> Session {
+        let id = try required(params, "flowId")
+        guard let session = sessions.first(where: { $0.state.id == id }) else {
             throw NativeFailure(message: "This session has ended.")
         }
+        return session
     }
 }
