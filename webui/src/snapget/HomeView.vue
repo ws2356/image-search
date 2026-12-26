@@ -1,7 +1,7 @@
 <!-- Let desktop users choose what to share before showing the outgoing QR code.
      Author: Codex (GPT-5); Created: 2026-12-23 -->
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, useTemplateRef } from 'vue'
 import type { HomeState, NativeAction } from './bridge'
 import installQr from './snapget-install-qr.svg'
 import appIcon from './snapget.png'
@@ -9,8 +9,20 @@ import appIcon from './snapget.png'
 defineProps<{ state: HomeState; error?: string; busy?: boolean }>()
 const emit = defineEmits<{ action: [action: NativeAction] }>()
 const sourcePickerOpen = ref(false)
+const receiveCard = useTemplateRef<HTMLElement>('receiveCard')
 const mobileInstallUrl = 'https://www.boldman.net/snapget-install.html'
 const installCopyStatus = ref<'idle' | 'copied' | 'manual'>('idle')
+
+function revealReceiveCard(event: Event) {
+  const details = event.currentTarget as HTMLDetailsElement
+  if (!details.open) return
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  receiveCard.value?.scrollIntoView?.({
+    block: 'start',
+    behavior: reducedMotion ? 'auto' : 'smooth',
+  })
+}
 
 async function copyMobileInstallLink() {
   try {
@@ -59,7 +71,7 @@ function choose(action: 'choose_clipboard' | 'choose_files') {
       </el-button>
     </section>
 
-    <section class="home-card receive-card" aria-labelledby="receive-heading">
+    <section ref="receiveCard" class="home-card receive-card" aria-labelledby="receive-heading">
       <div class="section-heading">
         <span class="section-icon secondary" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -74,7 +86,7 @@ function choose(action: 'choose_clipboard' | 'choose_files') {
         <span>{{ state.ready ? state.pc_name : 'Starting SnapGet...' }}</span>
         <span v-if="state.ready" class="status-label">Ready to receive</span>
       </div>
-      <details class="mobile-install">
+      <details class="mobile-install" @toggle="revealReceiveCard">
         <summary>Get SnapGet on your phone</summary>
         <div class="mobile-install-content">
           <p>Scan with your phone’s camera to install SnapGet.</p>
@@ -124,6 +136,7 @@ h2 { margin: 0 0 var(--dts-space-xs); font-size: var(--dts-font-size-xl); }
 p { margin: 0; color: var(--dts-color-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
 .brand-copy p { font-size: var(--dts-font-size-s); }
 .home-card { display: flex; flex-direction: column; gap: var(--dts-space-m); padding: var(--dts-space-l); border: var(--dts-border-width) solid var(--dts-color-border); border-radius: var(--dts-share-card-radius); background: var(--dts-color-bg-surface); }
+.receive-card { scroll-margin-block-start: var(--dts-space-m); }
 .section-heading { display: flex; align-items: center; gap: var(--dts-space-m); }
 .section-heading p { font-size: var(--dts-font-size-s); }
 .section-icon { display: grid; place-items: center; flex-shrink: 0; width: var(--dts-share-icon-size); height: var(--dts-share-icon-size); border-radius: var(--dts-radius-l); color: var(--dts-color-primary); background: var(--dts-color-bg-page); }

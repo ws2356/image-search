@@ -134,6 +134,24 @@ describe('SnapGet homepage', () => {
     wrapper.unmount()
   })
 
+  it('scrolls the receive card into view when the installation panel opens', async () => {
+    const wrapper = mount(SnapGetView, { ...options, props: { state: home } })
+    const card = wrapper.get('.receive-card')
+    const install = card.get('details')
+    const summary = install.get('summary')
+    const scrollIntoView = vi.fn()
+    Object.assign(card.element, { scrollIntoView })
+
+    await summary.trigger('click')
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' }))
+
+    const closed = new Promise(resolve => install.element.addEventListener('toggle', resolve, { once: true }))
+    await summary.trigger('click')
+    await closed
+    expect(scrollIntoView).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it('offers the install link for manual copying if clipboard access is blocked', async () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Blocked')) } })
     const wrapper = mount(SnapGetView, { ...options, props: { state: home } })
