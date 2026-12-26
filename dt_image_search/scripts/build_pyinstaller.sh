@@ -44,7 +44,7 @@ export DTIS_REVISION="$revision"
 
 # SnapGet dev windows load Vite directly and do not need a frontend build.
 if [[ "$product" == "snapget" && "$build_type" == "dev" ]]; then
-    echo "==> SnapGet dev WebUI: Vite on port 8100 or next available port (not bundled)"
+    echo "==> SnapGet dev WebUI: http://localhost:5173/snapget.html (not bundled)"
 else
     bash "$this_dir/build_webui.sh"
 fi

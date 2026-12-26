@@ -217,15 +217,13 @@ Dev packages skip the frontend build and omit `webui/dist`. Start Vite before
 using the dev app's share windows:
 
 ```bash
-pnpm -C webui dev:snapget
+cd webui
+npm exec pnpm dev
 ```
 
-Both packaged and source dev receivers load Vite's `snapget.html`, keeping the
-native bridge while Vite hot reloads UI changes. Vite prefers port 8100 and
-automatically chooses another available port if necessary. The command writes
-its actual URL to `webui-dev.json` in SnapGet's dev data directory, which native
-windows read automatically. On macOS this is
-`~/Library/Application Support/net.boldman/imagesearch-dev/SnapGet-dev/`.
+Both packaged and source dev receivers load `http://localhost:5173/snapget.html`
+from the same Vite server as AuSearch. The native bridge remains available while
+Vite hot reloads UI changes. Vite requires port 5173.
 For the source receiver, set `DTIS_BUILD_TYPE=dev`. Production SnapGet continues
 to load its bundled page.
 See [`instant_sharing/README.md`](../instant_sharing/README.md) for lifecycle,

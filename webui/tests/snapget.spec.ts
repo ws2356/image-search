@@ -3,8 +3,9 @@
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import SnapGetApp from '../src/snapget/SnapGetApp.vue'
 import SnapGetView from '../src/snapget/SnapGetView.vue'
-import { useSnapGetState, type HomeState, type ReceiveState, type SendState, type SnapGetApi } from '../src/snapget/bridge'
+import { useSnapGetState, type HomeState, type ReceiveState, type SendState, type SnapGetApi, type SnapGetState } from '../src/snapget/bridge'
 
 const receive: ReceiveState = {
   kind: 'receive', phase: 'transferring', device_name: 'My phone', payload_label: 'shared text',
@@ -191,6 +192,48 @@ describe('SnapGet native bridge', () => {
     wrapper.unmount()
     await vi.advanceTimersByTimeAsync(1000)
     expect(getState).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the native methods and can select, share, and deliver a file', async () => {
+    vi.useFakeTimers()
+    const api: Partial<SnapGetApi> = {}
+    Object.assign(window, { pywebview: { api } })
+    const wrapper = mount(SnapGetApp, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    expect(wrapper.get('.primary-action').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    let state: SnapGetState = home
+    Object.assign(api, {
+      get_state: async () => state,
+      choose_files: async () => {
+        state = { ...home, selection: {
+          label: 'Files', content_type: 'application/x-file-list', file_count: 1,
+          filenames: ['notes.txt'], text_preview: '',
+        } }
+      },
+      confirm_share: async () => {
+        state = { ...send, file_count: 1, filenames: ['notes.txt'] }
+      },
+    })
+    window.dispatchEvent(new Event('pywebviewready'))
+    await flushPromises()
+    expect(wrapper.get('.primary-action').attributes('disabled')).toBeUndefined()
+    await wrapper.get('.primary-action').trigger('click')
+    await wrapper.findAll('.source-option').find(button => button.text().includes('Choose Files'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.selected-files').text()).toBe('notes.txt')
+
+    await wrapper.get('.primary-action').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('Scan to receive')
+    expect(wrapper.get('.qr-code').attributes('src')).toBe(send.qr_image)
+
+    state = { ...send, phase: 'claimed', peer_device_name: 'Phone' }
+    await vi.advanceTimersByTimeAsync(200)
+    expect(wrapper.text()).toContain('Delivered to Phone')
+    expect(wrapper.find('.qr-code').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('serializes polling while a native response is pending', async () => {

@@ -8,7 +8,7 @@ import ssl
 import tempfile
 import threading
 from typing import Any, Callable
-from urllib.parse import unquote_plus
+from urllib.parse import quote, unquote_plus
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -501,8 +501,10 @@ def _build_tls_app(deps: _Deps) -> FastAPI:
         )
         if status == 200:
             headers: dict[str, str] = {"Content-Type": content_type}
-            if filename:
+            if filename and filename.isprintable() and all(ord(char) <= 255 for char in filename):
                 headers["X-Original-Filename"] = filename
+            elif filename:
+                headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
             return Response(content=payload, status_code=status, headers=headers)
         error_msg = "Invalid request"
         if status == 404:

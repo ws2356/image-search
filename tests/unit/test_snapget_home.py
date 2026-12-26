@@ -106,6 +106,24 @@ class TestSnapGetHome(unittest.TestCase):
         self.native.show.assert_called()
         self.native.restore.assert_called()
 
+    def test_confirming_a_share_from_a_worker_restores_the_cocoa_window_on_the_main_thread(self):
+        self.api.choose_clipboard()
+        scheduled = []
+        restore_threads = []
+        self.native.restore.side_effect = lambda: restore_threads.append(threading.current_thread())
+        app_helper = types.SimpleNamespace(callAfter=scheduled.append)
+        with patch("instant_sharing.home_window.sys.platform", "darwin"), \
+             patch.dict("sys.modules", {"PyObjCTools.AppHelper": app_helper}):
+            worker = threading.Thread(target=self.api.confirm_share)
+            worker.start()
+            worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.api.get_state()["phase"], "waiting")
+        self.assertEqual(restore_threads, [])
+        for callback in scheduled:
+            callback()
+        self.assertEqual(restore_threads, [threading.main_thread()])
+
     def test_clipboard_image_survives_until_download_then_cleans_up_on_return(self):
         output = io.BytesIO()
         Image.new("RGB", (2, 2), "red").save(output, format="PNG")
@@ -157,22 +175,27 @@ class TestSnapGetHome(unittest.TestCase):
 
     def test_canceling_native_file_picker_keeps_previous_selection(self):
         self.api.choose_clipboard()
-        with patch.dict("sys.modules", {"webview": types.SimpleNamespace(FileDialog=types.SimpleNamespace(OPEN=1))}):
-            self.api.choose_files()
+        self.api.choose_files()
         self.assertEqual(self.home.snapshot()["selection"]["text_preview"], "Hello phone")
         self.assertEqual(self.created, [])
 
-    def test_file_picker_confirms_and_publishes_native_paths_only(self):
+    def test_file_picker_selection_can_be_shared_and_downloaded(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "notes.txt"
             path.write_text("Hello")
             self.native.create_file_dialog.return_value = (str(path),)
-            with patch.dict("sys.modules", {"webview": types.SimpleNamespace(FileDialog=types.SimpleNamespace(OPEN=1))}):
-                self.api.choose_files()
-            self.assertNotIn(temp, str(self.home.snapshot()))
+            self.api.choose_files()
+            selection = self.api.get_state()["selection"]
+            self.assertEqual(selection["filenames"], ["notes.txt"])
+            self.assertNotIn(temp, str(selection))
             self.api.confirm_share()
-            self.assertEqual(self.created[-1].files[0].file_path, str(path))
-            self.assertEqual(self.home.snapshot()["filenames"], ["notes.txt"])
+            state = self.api.get_state()
+            self.assertEqual(state["phase"], "waiting")
+            self.assertTrue(state["qr_image"].startswith("data:image/png;base64,"))
+            self.assertEqual(state["filenames"], ["notes.txt"])
+            result = self.handler.retrieve_stash_file(self.created[-1].stash_id, 0)
+            self.assertEqual(result, (200, b"Hello", "text/plain", "notes.txt"))
+            self.assertEqual(self.api.get_state()["phase"], "claimed")
 
     def test_picking_again_requires_returning_home(self):
         self.share()

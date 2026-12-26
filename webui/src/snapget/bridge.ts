@@ -62,7 +62,8 @@ export interface SnapGetApi {
 }
 
 function nativeApi(): SnapGetApi | undefined {
-  return (window as unknown as { pywebview?: { api?: SnapGetApi } }).pywebview?.api
+  const api = (window as unknown as { pywebview?: { api?: SnapGetApi } }).pywebview?.api
+  return typeof api?.get_state === 'function' ? api : undefined
 }
 
 export function useSnapGetState() {

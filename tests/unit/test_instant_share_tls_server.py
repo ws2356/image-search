@@ -43,6 +43,7 @@ from instant_sharing.contracts import (
 )
 from instant_sharing.https_bootstrap import _Deps, _build_app
 from instant_sharing.https_tls_server import _build_tls_app
+from instant_sharing.qr_trigger_handler import QRTriggerHandler
 from instant_sharing.trust_server import TrustSessionRegistry
 from instant_sharing.delivery import InstantShareDeliveryService
 from instant_sharing.orchestrator import InstantShareReceiverOrchestrator
@@ -349,6 +350,48 @@ class TestTLSServerSignatureAuth(unittest.TestCase):
             )
             self.assertEqual(resp_with_sig.status_code, 404)
             self.assertEqual(resp_with_sig.json()["error_code"], "SESSION_NOT_FOUND")
+
+    def test_transfer_download_preserves_pdf_bytes_and_manifest_filenames(self) -> None:
+        trusts = self.deps.trust_session_registry
+        handler = QRTriggerHandler(trust_session_registry=trusts)
+        self.deps.qr_trigger_handler = handler
+        filenames = ("guide.pdf", "公积金指南.pdf")
+        pdf_bytes = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n%%EOF\n"
+        with tempfile.TemporaryDirectory() as directory:
+            files = []
+            for filename in filenames:
+                path = Path(directory) / filename
+                path.write_bytes(pdf_bytes)
+                files.append({"file_path": str(path), "filename": filename})
+            stash = handler.handle_trigger({"type": "file", "files": files})
+            self.addCleanup(handler.cancel_stash, stash["stash_id"])
+            session_id = stash["session_id"]
+            trusts.require_session(session_id).mark_trusted()
+            signature = _base64url_encode(
+                self.private_key.sign(session_id.encode("utf-8"), ec.ECDSA(hashes.SHA256()))
+            )
+            headers = self._headers(session_id=session_id, signature=signature)
+
+            with TestClient(_build_tls_app(self.deps)) as client, self._patch_cert():
+                manifest = client.post(TRANSFER_MANIFEST_PATH, headers=headers)
+                self.assertEqual(manifest.status_code, 200, manifest.text)
+                self.assertEqual(
+                    [entry["filename"] for entry in manifest.json()["files"]],
+                    list(filenames),
+                )
+
+                ascii_file = client.post(f"{TRANSFER_DOWNLOAD_PATH}/0", headers=headers)
+                self.assertEqual(ascii_file.status_code, 200, ascii_file.text)
+                self.assertEqual(ascii_file.headers["X-Original-Filename"], filenames[0])
+                self.assertEqual(ascii_file.content, pdf_bytes)
+
+                chinese_file = client.post(f"{TRANSFER_DOWNLOAD_PATH}/1", headers=headers)
+                self.assertEqual(chinese_file.status_code, 200, chinese_file.text)
+                self.assertEqual(chinese_file.content, pdf_bytes)
+                self.assertEqual(
+                    chinese_file.headers["Content-Disposition"],
+                    "attachment; filename*=UTF-8''%E5%85%AC%E7%A7%AF%E9%87%91%E6%8C%87%E5%8D%97.pdf",
+                )
 
 
 if __name__ == "__main__":

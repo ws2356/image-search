@@ -5,7 +5,6 @@ Created: 2026-11-30
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
@@ -15,19 +14,14 @@ from typing import Callable
 from instant_sharing.activation_policy import acquire_activation_policy, release_activation_policy
 from pc_common.build_flavor import BUILD_TYPE_DEV, get_build_type
 from pc_common.clipboard import NativeClipboardWriter
-from pc_common.model.dts_fs import get_app_data_path
 from pc_common.native_webview import native_gui
 
 
 def frontend_url() -> str:
     """Load dev builds from Vite and production builds from bundled assets."""
     if get_build_type() == BUILD_TYPE_DEV:
-        try:
-            dev_url = json.loads((get_app_data_path() / "webui-dev.json").read_text(encoding="utf-8"))["url"]
-        except FileNotFoundError:
-            dev_url = "http://127.0.0.1:8100"
-    else:
-        dev_url = os.environ.get("SNAPGET_WEBUI_URL") if not getattr(sys, "frozen", False) else None
+        return "http://localhost:5173/snapget.html"
+    dev_url = os.environ.get("SNAPGET_WEBUI_URL") if not getattr(sys, "frozen", False) else None
     if dev_url:
         from urllib.parse import urlparse
 

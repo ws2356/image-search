@@ -6,6 +6,7 @@ Created: 2026-12-23
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 from typing import TYPE_CHECKING
 
@@ -81,7 +82,12 @@ class SnapGetHomeWindow(WebviewWindow):
                     self._closed = False
                     self._window = None
             if window is not None:
-                window.restore()
+                if sys.platform == "darwin" and threading.current_thread() is not threading.main_thread():
+                    from PyObjCTools.AppHelper import callAfter
+
+                    callAfter(window.restore)
+                else:
+                    window.restore()
                 window.show()
             else:
                 super().show()
@@ -137,14 +143,10 @@ class SnapGetHomeWindow(WebviewWindow):
             self._sources.prepare_clipboard()
 
     def choose_files(self) -> None:
-        import webview
-
         with self._actions:
             self._require_home()
             with add_span("instant_share.home.choose_files"):
-                paths = self._window.create_file_dialog(
-                    webview.FileDialog.OPEN, allow_multiple=True,
-                )
+                paths = self._window.create_file_dialog(allow_multiple=True)
             if paths:
                 self._sources.prepare_files(list(paths))
 

@@ -26,3 +26,5 @@ pyinstaller-dist*/
 .env.credential
 dt_image_search/.env-build-keychain
 /web/www/.env
+/webui/dist
+/webui/dist

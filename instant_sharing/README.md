@@ -41,17 +41,15 @@ Optional flags:
 For frontend development, start Vite, then launch the dev receiver:
 
 ```bash
-pnpm -C webui dev:snapget
-# In another terminal:
+(cd webui && npm exec pnpm dev)
+# In another terminal, from the repository root:
 DTIS_BUILD_TYPE=dev \
   uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
 ```
 
-Dev builds, including installed `SnapGet-dev.app`, load the local Vite
-`snapget.html` page with hot reload. Vite prefers port 8100 and chooses another
-available port if it is occupied. The `dev:snapget` command publishes its actual
-URL in `webui-dev.json` in SnapGet's dev data directory; each new window reads
-this address automatically. The file is removed when Vite shuts down normally.
+Dev builds, including installed `SnapGet-dev.app`, load
+`http://localhost:5173/snapget.html` with hot reload. AuSearch and SnapGet
+share this Vite server. Vite requires port 5173.
 Start Vite before using share windows and keep it running while debugging.
 Dev packages omit the WebUI assets and skip the
 frontend build, so no Node.js frontend tooling is needed during dev packaging.
