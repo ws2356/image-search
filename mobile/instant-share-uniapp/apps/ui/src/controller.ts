@@ -5,7 +5,7 @@
  */
 import { reactive, watch } from "vue";
 import { parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
-import { NativeBridge } from "./native";
+import { NativeBridge, NativeRequestError } from "./native";
 
 /** Own one page's bridge subscription; the Android controller owns the underlying transfer. */
 export class ApplicationController {
@@ -79,7 +79,7 @@ export class ApplicationController {
     this.searchTimer = setTimeout(() => { this.state.searching = false; }, 10_000);
   }
 
-  async scan(): Promise<void> {
+  async scan(): Promise<string | undefined> {
     if (this.state.scanning || this.state.startingReceive || this.state.preparingContent) return;
     this.state.scanning = true;
     this.state.error = "";
@@ -87,6 +87,7 @@ export class ApplicationController {
       const result = await this.bridge.request<{ text: string }>("scanShareLink", {}, 300_000);
       await this.receiveLink(result.text);
     } catch (error) {
+      if (error instanceof NativeRequestError && error.code === "SCAN_CANCELED") return error.userMessage;
       this.state.error = message(error);
     } finally {
       this.state.scanning = false;

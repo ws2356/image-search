@@ -117,10 +117,9 @@ export default {
           onlyFromCamera: true,
           scanType: ["qrCode"],
           success: (result) => this.reply(id, true, { text: result.result }),
-          fail: () => this.reply(id, false, {
-            code: "SCAN_FAILED",
-            message: "QR scan was canceled or could not start.",
-          }),
+          fail: ({ errMsg }) => this.reply(id, false, errMsg === "scanCode:fail cancel"
+            ? { code: "SCAN_CANCELED", message: "QR scan was canceled." }
+            : { code: "SCAN_FAILED", message: "Could not complete the QR scan. Try again." }),
           complete: () => { this.scanning = false; },
         });
       } catch {

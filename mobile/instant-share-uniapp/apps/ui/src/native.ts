@@ -21,6 +21,13 @@ interface PendingRequest {
 
 let pageSequence = 0;
 
+/** Preserve the native error code and its user-facing message. */
+export class NativeRequestError extends Error {
+  constructor(readonly code: string, readonly userMessage: string) {
+    super(isFeatureQueryError(code) ? userMessage : `${code}: ${userMessage}`);
+  }
+}
+
 /** Own the request lifecycle for one WebView page. */
 export class NativeBridge {
   private readonly pending = new Map<string, PendingRequest>();
@@ -43,8 +50,7 @@ export class NativeBridge {
       clearTimeout(request.timer);
       this.pending.delete(message.id);
       if (message.ok) request.resolve(message.result);
-      else request.reject(new Error(isFeatureQueryError(message.error.code) ? message.error.message :
-        `${message.error.code}: ${message.error.message}`));
+      else request.reject(new NativeRequestError(message.error.code, message.error.message));
     };
     window.SnapGetReceive = this.receive;
     window.SnapGetEvent = this.receiveEvent;

@@ -59,6 +59,10 @@ async function refresh() {
   await controller.connect();
   if (state.available) await controller.discover();
 }
+async function scan() {
+  const cancellationMessage = await controller.scan();
+  if (cancellationMessage) showToast(cancellationMessage);
+}
 async function send() {
   const device = state.snapshot.devices.find((item) => item.id === selectedDevice.value);
   if (payload.value && device) await controller.send(payload.value.id, device);
@@ -221,7 +225,7 @@ onUnmounted(() => {
       </section>
       <section class="card" aria-label="Receive from Computer">
         <h2>Receive from Computer</h2><p class="muted">Scan the QR code shown on your computer.</p>
-        <VanButton block type="primary" icon="scan" :disabled="scanDisabled" @click="controller.scan()">Scan QR Code</VanButton>
+        <VanButton block type="primary" icon="scan" :disabled="scanDisabled" @click="scan">Scan QR Code</VanButton>
         <article v-if="state.linkAwaitingRetry" class="pending-link">
           <p>Couldn’t start receiving this share.</p>
           <div class="item-actions">

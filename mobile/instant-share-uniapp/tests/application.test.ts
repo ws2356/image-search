@@ -273,6 +273,31 @@ describe("application snapshot ownership", () => {
     controller.dispose();
   });
 
+  it("returns a temporary notice and leaves the scanner ready after cancellation", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const scan = controller.scan();
+    window.SnapGetReceive!({
+      version: 1, id: sent[0].id, ok: false,
+      error: { code: "SCAN_CANCELED", message: "QR scan was canceled." },
+    });
+    await expect(scan).resolves.toBe("QR scan was canceled.");
+    expect(controller.state.error).toBe("");
+    expect(controller.state.scanning).toBe(false);
+    controller.dispose();
+  });
+
+  it("keeps camera permission errors visible", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const scan = controller.scan();
+    window.SnapGetReceive!({
+      version: 1, id: sent[0].id, ok: false,
+      error: { code: "CAMERA_DENIED", message: "Allow camera access in system settings." },
+    });
+    await expect(scan).resolves.toBeUndefined();
+    expect(controller.state.error).toContain("Allow camera access in system settings.");
+    controller.dispose();
+  });
+
   it("releases its event receiver when the page closes", () => {
     const controller = new ApplicationController(new NativeBridge());
     const receiver = window.SnapGetEvent!;
