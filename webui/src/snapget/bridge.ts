@@ -46,7 +46,7 @@ export interface HomeState {
 
 export type SnapGetState = ReceiveState | SendState | HomeState | { kind: 'idle' }
 export type NativeAction = 'cancel' | 'dismiss' | 'copy_text' | 'reveal_file'
-  | 'choose_clipboard' | 'choose_files' | 'confirm_share' | 'discard_selection' | 'go_home'
+  | 'choose_clipboard' | 'choose_files' | 'go_home'
 
 export interface SnapGetApi {
   get_state(): Promise<SnapGetState>
@@ -98,8 +98,17 @@ export function useSnapGetState() {
     busy.value = true
     error.value = ''
     try {
+      const choosingSource = action === 'choose_files' || action === 'choose_clipboard'
+      if (choosingSource) {
+        const previous = await api.get_state()
+        if (previous.kind === 'home' && previous.selection) await api.discard_selection()
+      }
       await api[action]()
-      const next = await api.get_state()
+      let next = await api.get_state()
+      if (!disposed && choosingSource && next.kind === 'home' && next.selection) {
+        await api.confirm_share()
+        next = await api.get_state()
+      }
       if (!disposed) state.value = next
     } catch (cause) {
       if (!disposed) error.value = String(cause)

@@ -39,22 +39,14 @@ it.each(screens)('%s screen', (name, state) => {
 })
 
 const home: HomeState = { kind: 'home', ready: true, pc_name: 'My computer', selection: null }
-const homeScreens: [string, HomeState][] = [
-  ['home', home],
-  ['home with selection', { ...home, selection: {
-    label: 'Rich text', content_type: 'text/html', file_count: 1,
-    filenames: [], text_preview: 'A shared note',
-  } }],
-]
 
-it.each(homeScreens)('%s screen', (name, state) => {
-  const wrapper = mount(SnapGetView, { props: { state } })
+it('home screen', () => {
+  const wrapper = mount(SnapGetView, { props: { state: home } })
   expect({
     heading: wrapper.get('h1').text(),
     sections: wrapper.findAll('h2').map(heading => heading.text()),
     actions: wrapper.findAll('button').map(button => button.text()),
     status: wrapper.get('[role="status"]').text(),
-    selection: wrapper.find('.selection').exists() ? wrapper.get('.selection').text() : null,
   }).toMatchSnapshot()
   wrapper.unmount()
 })

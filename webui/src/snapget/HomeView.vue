@@ -1,4 +1,4 @@
-<!-- Give desktop users an explicit content selection and confirmation flow.
+<!-- Let desktop users choose what to share before showing the outgoing QR code.
      Author: Codex (GPT-5); Created: 2026-12-23 -->
 <script setup lang="ts">
 import { ref } from 'vue'
@@ -37,37 +37,14 @@ function choose(action: 'choose_clipboard' | 'choose_files') {
         <div><h2 id="send-heading">Share to Phone</h2><p>From your computer, in a scan.</p></div>
       </div>
 
-      <template v-if="state.selection">
-        <div class="selection" aria-label="Selected content">
-          <div class="selection-heading">
-            <strong>{{ state.selection.label }}</strong>
-            <el-tag size="small" type="info">{{ state.selection.file_count }} {{ state.selection.file_count === 1 ? 'item' : 'items' }}</el-tag>
-          </div>
-          <ul v-if="state.selection.filenames.length" class="selected-files">
-            <li v-for="(name, index) in state.selection.filenames" :key="index">{{ name }}</li>
-          </ul>
-          <pre v-else class="text-preview">{{ state.selection.text_preview }}</pre>
-        </div>
-        <p>Your phone will receive this content when you scan the QR code.</p>
-        <el-button class="primary-action" type="primary" size="large"
-          :disabled="!state.ready || busy" :loading="busy" @click="emit('action', 'confirm_share')">
-          Show QR Code
-        </el-button>
-        <div class="selection-actions">
-          <el-button text :disabled="busy" @click="sourcePickerOpen = true">Change Content</el-button>
-          <el-button text :disabled="busy" @click="emit('action', 'discard_selection')">Clear</el-button>
-        </div>
-      </template>
-      <template v-else>
-        <p>Choose files or paste from your clipboard, then scan the QR code with your phone.</p>
-        <el-button class="primary-action" type="primary" size="large"
-          :disabled="!state.ready || busy" :loading="busy" @click="sourcePickerOpen = true">
-          <svg class="button-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <path d="M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4" />
-          </svg>
-          Share to Phone
-        </el-button>
-      </template>
+      <p>Choose files or paste from your clipboard, then scan the QR code with your phone.</p>
+      <el-button class="primary-action" type="primary" size="large"
+        :disabled="!state.ready || busy" :loading="busy" @click="sourcePickerOpen = true">
+        <svg class="button-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4" />
+        </svg>
+        Share to Phone
+      </el-button>
     </section>
 
     <section class="home-card receive-card" aria-labelledby="receive-heading">
@@ -132,12 +109,6 @@ p { margin: 0; color: var(--dts-color-text-secondary); line-height: 1.6; overflo
 .status-dot.ready { background: var(--dts-color-success); }
 .status-label { color: var(--dts-color-text-muted); }
 .connection-note { text-align: center; font-size: var(--dts-font-size-xs); color: var(--dts-color-text-muted); }
-.selection { padding: var(--dts-space-m); border-radius: var(--dts-radius-m); background: var(--dts-color-bg-page); }
-.selection-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--dts-space-s); }
-.selected-files, .text-preview { margin: var(--dts-space-s) 0 0; max-height: var(--dts-share-preview-height); overflow: auto; overflow-wrap: anywhere; }
-.selected-files { padding-left: var(--dts-space-m); line-height: 1.6; }
-.text-preview { white-space: pre-wrap; font: inherit; line-height: 1.6; }
-.selection-actions { display: flex; justify-content: center; }
 .picker-intro { margin-bottom: var(--dts-space-m); }
 .source-options { display: flex; flex-direction: column; gap: var(--dts-space-s); }
 .source-option { height: auto; padding: var(--dts-space-m); margin-left: 0; }

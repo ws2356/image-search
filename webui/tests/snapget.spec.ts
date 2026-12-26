@@ -20,6 +20,13 @@ const send: SendState = {
 const home: HomeState = {
   kind: 'home', ready: true, pc_name: 'My computer', selection: null,
 }
+const selectedFile: HomeState = {
+  ...home,
+  selection: {
+    label: 'Files', content_type: 'application/x-file-list', file_count: 1,
+    filenames: ['notes.txt'], text_preview: '',
+  },
+}
 
 afterEach(() => {
   delete (window as unknown as { pywebview?: unknown }).pywebview
@@ -129,31 +136,9 @@ describe('SnapGet homepage', () => {
     wrapper.unmount()
   })
 
-  it('shows a literal text preview and confirms only on request', async () => {
-    const wrapper = mount(SnapGetView, { ...options, props: {
-      state: { ...home, selection: {
-        label: 'Rich text', content_type: 'text/html', file_count: 1, filenames: [],
-        text_preview: '<script>unsafe()</script>',
-      } },
-    } })
-    expect(wrapper.get('pre').text()).toBe('<script>unsafe()</script>')
-    expect(wrapper.find('script').exists()).toBe(false)
-    expect(wrapper.emitted('action')).toBeUndefined()
-    await wrapper.get('.primary-action').trigger('click')
-    expect(wrapper.emitted('action')).toEqual([['confirm_share']])
-    wrapper.unmount()
-  })
-
-  it('shows selected filenames and can clear a pending share', async () => {
-    const wrapper = mount(SnapGetView, { ...options, props: {
-      state: { ...home, selection: {
-        label: 'Files', content_type: 'application/x-file-list', file_count: 2,
-        filenames: ['photo.jpg', 'notes.txt'], text_preview: '',
-      } },
-    } })
-    expect(wrapper.findAll('.selected-files li').map(file => file.text())).toEqual(['photo.jpg', 'notes.txt'])
-    await wrapper.findAll('button').find(button => button.text() === 'Clear')!.trigger('click')
-    expect(wrapper.emitted('action')).toEqual([['discard_selection']])
+  it('offers only Share to Phone when a native selection is still pending', () => {
+    const wrapper = mount(SnapGetView, { ...options, props: { state: selectedFile } })
+    expect(wrapper.findAll('.send-card button').map(button => button.text())).toEqual(['Share to Phone'])
     wrapper.unmount()
   })
 
@@ -194,7 +179,7 @@ describe('SnapGet native bridge', () => {
     expect(getState).toHaveBeenCalledTimes(1)
   })
 
-  it('waits for the native methods and can select, share, and deliver a file', async () => {
+  it('waits for the native methods and immediately opens the QR for a selected file', async () => {
     vi.useFakeTimers()
     const api: Partial<SnapGetApi> = {}
     Object.assign(window, { pywebview: { api } })
@@ -207,10 +192,7 @@ describe('SnapGet native bridge', () => {
     Object.assign(api, {
       get_state: async () => state,
       choose_files: async () => {
-        state = { ...home, selection: {
-          label: 'Files', content_type: 'application/x-file-list', file_count: 1,
-          filenames: ['notes.txt'], text_preview: '',
-        } }
+        state = selectedFile
       },
       confirm_share: async () => {
         state = { ...send, file_count: 1, filenames: ['notes.txt'] }
@@ -222,17 +204,36 @@ describe('SnapGet native bridge', () => {
     await wrapper.get('.primary-action').trigger('click')
     await wrapper.findAll('.source-option').find(button => button.text().includes('Choose Files'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('.selected-files').text()).toBe('notes.txt')
-
-    await wrapper.get('.primary-action').trigger('click')
-    await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Scan to receive')
     expect(wrapper.get('.qr-code').attributes('src')).toBe(send.qr_image)
+    expect(wrapper.get('.file-list').text()).toBe('notes.txt')
 
     state = { ...send, phase: 'claimed', peer_device_name: 'Phone' }
     await vi.advanceTimersByTimeAsync(200)
     expect(wrapper.text()).toContain('Delivered to Phone')
     expect(wrapper.find('.qr-code').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('stays home when the native picker is canceled even after QR creation previously failed', async () => {
+    const wrapper = mount(Harness)
+    let state: SnapGetState = home
+    const chooseFiles = vi.fn().mockImplementationOnce(async () => { state = selectedFile })
+      .mockResolvedValue(undefined)
+    const confirm = vi.fn().mockRejectedValue(new Error('Could not create the share.'))
+    connect({
+      get_state: async () => state,
+      choose_files: chooseFiles,
+      confirm_share: confirm,
+      discard_selection: async () => { state = home },
+    } as unknown as SnapGetApi)
+    await flushPromises()
+    await wrapper.vm.perform('choose_files')
+    expect(wrapper.vm.error).toContain('Could not create the share.')
+    await wrapper.vm.perform('choose_files')
+    expect(wrapper.vm.state).toEqual(home)
+    expect(wrapper.vm.error).toBe('')
+    expect(confirm).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -279,18 +280,24 @@ describe('SnapGet native bridge', () => {
     wrapper.unmount()
   })
 
-  it('prevents duplicate confirmation while the native action is pending', async () => {
+  it('prevents duplicate file pickers while QR creation is pending', async () => {
     vi.useFakeTimers()
     let finishShare!: () => void
     const confirm = vi.fn(() => new Promise<void>(resolve => { finishShare = resolve }))
+    let state: SnapGetState = home
+    const chooseFiles = vi.fn(async () => { state = selectedFile })
     const wrapper = mount(Harness)
-    connect({ get_state: vi.fn().mockResolvedValue(home), confirm_share: confirm } as unknown as SnapGetApi)
+    connect({ get_state: async () => state, choose_files: chooseFiles, confirm_share: confirm } as unknown as SnapGetApi)
     await flushPromises()
-    const sharing = wrapper.vm.perform('confirm_share')
-    await wrapper.vm.perform('confirm_share')
+    const sharing = wrapper.vm.perform('choose_files')
+    await flushPromises()
+    await wrapper.vm.perform('choose_files')
+    expect(chooseFiles).toHaveBeenCalledTimes(1)
     expect(confirm).toHaveBeenCalledTimes(1)
+    state = send
     finishShare()
     await sharing
+    expect(wrapper.vm.state).toEqual(send)
     expect(wrapper.vm.busy).toBe(false)
     wrapper.unmount()
   })

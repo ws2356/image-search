@@ -18,7 +18,7 @@ uv run --frozen python -m dt_image_search.scripts.instant_share_agent_main
 
 Launching or double-clicking SnapGet opens its homepage. **Share to Phone** asks
 for a source: the system clipboard (text, HTML/rich text, images, or copied files)
-or the native file picker. Review the selected content, then choose **Show QR Code**.
+or the native file picker. SnapGet shows the QR code as soon as you choose content.
 Clipboard content is frozen at selection time, so later clipboard changes do not
 alter the share. **Back to Home** cancels an unclaimed QR and returns to the homepage.
 

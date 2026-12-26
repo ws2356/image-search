@@ -55,24 +55,6 @@ exports[`home screen 1`] = `
     "Share to Phone",
     "Receive from Phone",
   ],
-  "selection": null,
-  "status": "My computerReady to receive",
-}
-`;
-
-exports[`home with selection screen 1`] = `
-{
-  "actions": [
-    "Show QR Code",
-    "Change Content",
-    "Clear",
-  ],
-  "heading": "SnapGet",
-  "sections": [
-    "Share to Phone",
-    "Receive from Phone",
-  ],
-  "selection": "Rich text1 itemA shared note",
   "status": "My computerReady to receive",
 }
 `;
