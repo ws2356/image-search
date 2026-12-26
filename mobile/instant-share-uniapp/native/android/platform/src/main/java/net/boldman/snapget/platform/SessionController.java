@@ -113,9 +113,7 @@ public final class SessionController {
                 synchronized (this) {
                     Flow current = flow;
                     if (accepted && current != null && terminal(current)) {
-                        JsonObject completion = new JsonObject();
-                        completion.addProperty("flowId", current.id);
-                        finish(completion);
+                        finish(current.id);
                     }
                     publish();
                     success.accept(snapshot());
@@ -162,7 +160,7 @@ public final class SessionController {
                     case "confirmPin": confirmPin(params); break;
                     case "receive": beginReceive(params); break;
                     case "retryItem": retryItem(params); break;
-                    case "finish": finish(params); break;
+                    case "finish": finish(required(params, "flowId")); break;
                     case "forget":
                         if (flow != null && !terminal(flow)) throw new IllegalStateException("Finish the current transfer first.");
                         trusts.remove(required(params, "deviceId"));
@@ -311,14 +309,17 @@ public final class SessionController {
     }
 
     private void beginReceive(JsonObject params) throws Exception {
-        requireIdle();
         JsonObject endpoint = params.getAsJsonObject("link");
         validateEndpoint(endpoint);
+        String secret = required(endpoint, "optCode");
         Flow current = new Flow("receive", required(endpoint, "sessionId"), endpoint, new JsonObject());
-        flow = current;
-        publish();
+        synchronized (this) {
+            if (flow != null) finish(flow.id);
+            flow = current;
+            publish();
+        }
         pair(current);
-        current.peer = current.trust.confirm(required(endpoint, "optCode"));
+        current.peer = current.trust.confirm(secret);
         ensureCurrent(current);
         String peerName = current.peer.getSubjectX500Principal().getName();
         String endpointId = "";
@@ -494,8 +495,8 @@ public final class SessionController {
         update(current, state -> state.addProperty("phase", completed ? "completed" : "partial"));
     }
 
-    private synchronized void finish(JsonObject params) throws Exception {
-        Flow current = requireFlow(required(params, "flowId"));
+    private synchronized void finish(String flowId) throws Exception {
+        Flow current = requireFlow(flowId);
         if (!terminal(current)) throw new IllegalStateException("Wait for the transfer to finish or cancel it first.");
         current.canceled = true;
         if (current.featureQuery != null) current.featureQuery.close();

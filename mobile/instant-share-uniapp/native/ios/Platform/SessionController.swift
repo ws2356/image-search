@@ -109,12 +109,12 @@ final class SessionController {
                 try await upload()
             }
         case "receive":
-            try requireIdle()
             let endpoint = try decode(Endpoint.self, from: params["link"] ?? [:])
             try endpoint.validate()
             guard let sessionID = endpoint.sessionId, !sessionID.isEmpty, let secret = endpoint.optCode, !secret.isEmpty else {
                 throw NativeFailure(message: "The share details are incomplete. Scan the QR code again.")
             }
+            if flow != nil { try finish() }
             self.endpoint = endpoint
             payload = nil
             flow = TransferFlow(id: UUID().uuidString, mode: "receive", name: endpoint.name)

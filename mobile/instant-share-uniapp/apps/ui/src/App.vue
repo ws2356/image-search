@@ -4,10 +4,10 @@ Author: GPT-6 (Codex)
 Created: 2026-12-05
 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { Button as VanButton, Field as VanField, Icon as VanIcon, Loading as VanLoading,
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { Button as VanButton, Dialog as VanDialog, Field as VanField, Icon as VanIcon, Loading as VanLoading,
   NoticeBar as VanNoticeBar, Progress as VanProgress, Tag as VanTag, ActionSheet as VanActionSheet,
-  showConfirmDialog, showToast } from "vant";
+  showToast } from "vant";
 import { htmlPreviewDocument, isTransferActive, isFeatureQueryFailure, receiveSummary, outboundFiles, outboundFileIcon, type ReceivedItem } from "@snapget/core";
 import { NativeBridge } from "./native";
 import { ApplicationController } from "./controller";
@@ -28,7 +28,8 @@ const sources = [
   { name: "Paste from Clipboard", source: "clipboard" as const },
 ];
 const previews = ref<Record<number, string>>({});
-const dialogOpen = ref(false);
+const confirmation = ref<{ title: string; message: string; resolve: (confirmed: boolean) => void }>();
+const dialogOpen = computed(() => !!confirmation.value);
 const phases = { checking: "Checking computer compatibility", connecting: "Connecting to computer", pin: "Verify Computer", sending: "Sending", receiving: "Receiving", completed: "Share Complete", partial: "Some items could not be received", failed: "Share Failed", canceled: "Share Canceled" };
 const statuses = { pending: "Waiting", downloading: "Receiving", completed: "Complete", failed: "Failed", canceled: "Canceled" };
 const payload = computed(() => state.snapshot.inbox.find((item) => item.id === state.selectedPayloadId));
@@ -40,9 +41,11 @@ watch([sourcePickerOpen, settingsOpen, dialogOpen], (open) => { void controller.
 watch(() => flow.value?.id, () => {
   pin.value = "";
   previews.value = {};
+  resolveConfirmation(false);
   if (flow.value?.mode === "receive") {
     settingsOpen.value = false;
     sourcePickerOpen.value = false;
+    void nextTick(() => window.scrollTo(0, 0));
   }
 });
 
@@ -64,15 +67,14 @@ async function cancel() {
     if (flow.value?.id === current.id && isTransferActive(flow.value)) await controller.action("cancel", { flowId: current.id });
   }
 }
-async function confirm(title: string, message: string) {
-  if (dialogOpen.value) return false;
-  dialogOpen.value = true;
-  try {
-    await showConfirmDialog({ title, message, confirmButtonText: "Confirm", cancelButtonText: "Go Back" });
-    return true;
-  } catch {
-    return false;
-  } finally { dialogOpen.value = false; }
+function confirm(title: string, message: string): Promise<boolean> {
+  if (confirmation.value) return Promise.resolve(false);
+  return new Promise((resolve) => { confirmation.value = { title, message, resolve }; });
+}
+function resolveConfirmation(confirmed: boolean) {
+  const current = confirmation.value;
+  confirmation.value = undefined;
+  current?.resolve(confirmed);
 }
 async function finish() {
   if (flow.value) await controller.action("finish", { flowId: flow.value.id });
@@ -110,6 +112,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   document.removeEventListener("UniAppJSBridgeReady", refresh);
+  resolveConfirmation(false);
   controller.dispose();
 });
 </script>
@@ -131,7 +134,7 @@ onUnmounted(() => {
       <VanButton size="small" plain @click="controller.action('clearError')">OK</VanButton>
     </section>
     <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy || active" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
-    <section v-else-if="flow" class="flow" aria-label="Current Share">
+    <section v-else-if="flow" :key="flow.id" class="flow" aria-label="Current Share">
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>
         <h2>{{ phases[flow.phase] }}</h2>
@@ -246,5 +249,8 @@ onUnmounted(() => {
       </section>
     </template>
     <VanActionSheet v-model:show="sourcePickerOpen" :actions="sources" title="Choose Content to Send" cancel-text="Cancel" close-on-click-action safe-area-inset-bottom @select="selectContent" />
+    <VanDialog :show="dialogOpen" :title="confirmation?.title" :message="confirmation?.message" show-cancel-button
+      confirm-button-text="Confirm" cancel-button-text="Go Back" teleport="body"
+      @confirm="resolveConfirmation(true)" @update:show="resolveConfirmation(false)" />
   </main>
 </template>

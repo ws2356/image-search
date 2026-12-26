@@ -4,7 +4,7 @@
  * Created: 2026-12-05
  */
 import { reactive, watch } from "vue";
-import { parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
+import { isTransferActive, parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
 import { NativeBridge } from "./native";
 
 /** Own one page's bridge subscription; the Android controller owns the underlying transfer. */
@@ -28,23 +28,25 @@ export class ApplicationController {
   private stopAutoReceive: () => void;
   private searchTimer?: ReturnType<typeof setTimeout>;
   private pendingActions = 0;
-  private attemptedLink?: string;
+  private readonly attemptedLinks = new Set<string>();
 
   constructor(private readonly bridge: NativeBridge) {
     this.unsubscribe = bridge.subscribe((event) => this.receive(event));
     this.stopAutoReceive = watch(
       () => ({
-        link: this.state.snapshot.links[0],
-        ready: this.state.available && !this.state.busy && !this.state.scanning && !this.state.snapshot.flow,
+        links: [...this.state.snapshot.links],
+        ready: this.state.available && !this.state.busy && !this.state.scanning && !isTransferActive(this.state.snapshot.flow),
       }),
-      async ({ link, ready }) => {
-        if (link !== this.attemptedLink) {
-          this.attemptedLink = undefined;
-          this.state.linkAwaitingRetry = "";
+      async ({ links, ready }) => {
+        for (const attempted of this.attemptedLinks) {
+          if (!links.includes(attempted)) this.attemptedLinks.delete(attempted);
         }
-        if (!link || !ready || link === this.attemptedLink) return;
-        this.attemptedLink = link;
-        if (!await this.receiveLink(link) && this.state.snapshot.links[0] === link) {
+        if (!links.includes(this.state.linkAwaitingRetry)) this.state.linkAwaitingRetry = "";
+        if (!ready) return;
+        const link = links.find((candidate) => !this.attemptedLinks.has(candidate));
+        if (!link) return;
+        this.attemptedLinks.add(link);
+        if (!await this.receiveLink(link) && this.state.snapshot.links.includes(link)) {
           this.state.linkAwaitingRetry = link;
         }
       },
@@ -130,9 +132,13 @@ export class ApplicationController {
   }
 
   async itemAction(method: "copyItem" | "shareItem" | "previewItem", index: number): Promise<{ url: string } | undefined> {
+    const flowId = this.state.snapshot.flow?.id;
     try {
-      return await this.bridge.request(method, { flowId: this.state.snapshot.flow?.id, index });
-    } catch (error) { this.state.error = message(error); }
+      const result = await this.bridge.request<{ url: string }>(method, { flowId, index });
+      if (this.state.snapshot.flow?.id === flowId) return result;
+    } catch (error) {
+      if (this.state.snapshot.flow?.id === flowId) this.state.error = message(error);
+    }
   }
 
   async action(method: string, params: Record<string, unknown> = {}): Promise<boolean> {

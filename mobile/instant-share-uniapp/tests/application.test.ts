@@ -173,23 +173,46 @@ describe("application snapshot ownership", () => {
     controller.dispose();
   });
 
-  it("waits for the current flow and its result to close before receiving a new link", async () => {
+  it("starts a queued share when the active transfer reaches its result page", async () => {
     const controller = new ApplicationController(new NativeBridge());
     controller.state.available = true;
-    window.SnapGetEvent!({ ...empty(1), links: [shareLink], flow: flow("sending") });
-    await vi.advanceTimersByTimeAsync(0);
-    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("completed") });
+    window.SnapGetEvent!({ ...empty(1), links: [shareLink], flow: flow("receiving") });
     await vi.advanceTimersByTimeAsync(0);
     expect(sent).toHaveLength(0);
 
-    const finish = controller.action("finish", { flowId: "flow" });
-    window.SnapGetEvent!({ ...empty(3), links: [shareLink] });
+    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("completed") });
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ method }) => method)).toEqual(["finish"]);
-    reply({ ...empty(4), links: [shareLink] });
-    await finish;
+    expect(sent.map(({ method }) => method)).toEqual(["receive"]);
+    expect(controller.state.snapshot.flow?.id).toBe("flow");
+
+    reply({ ...empty(3), flow: { ...flow("receiving"), id: "new-flow" } });
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent.map(({ method }) => method)).toEqual(["finish", "receive"]);
+    expect(controller.state.snapshot.flow).toMatchObject({ id: "new-flow", phase: "receiving" });
+    controller.dispose();
+  });
+
+  it("keeps a completed result after an invalid link and starts the next share", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    controller.state.available = true;
+    const invalidLink = shareLink.replace("&opt=1234", "");
+    window.SnapGetEvent!({ ...empty(1), links: [invalidLink], flow: flow("completed") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(0);
+    expect(controller.state.snapshot.flow?.phase).toBe("completed");
+
+    window.SnapGetEvent!({ ...empty(2), links: [invalidLink, shareLink], flow: flow("completed") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["receive"]);
+    controller.dispose();
+  });
+
+  it("ignores an item preview that returns after its share has been replaced", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    window.SnapGetEvent!({ ...empty(1), flow: flow("completed") });
+    const preview = controller.itemAction("previewItem", 0);
+    window.SnapGetEvent!({ ...empty(2), flow: { ...flow("receiving"), id: "new-flow" } });
+    reply({ url: "snapget://preview/old-item" });
+    expect(await preview).toBeUndefined();
     controller.dispose();
   });
 

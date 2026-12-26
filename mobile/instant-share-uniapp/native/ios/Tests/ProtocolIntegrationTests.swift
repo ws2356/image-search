@@ -42,10 +42,11 @@ final class ProtocolIntegrationTests: XCTestCase {
         return (controller, endpoint)
     }
 
-    private func wait(_ controller: SessionController, phases: [String], timeout: TimeInterval = 20) async throws {
+    private func wait(_ controller: SessionController, phases: [String], timeout: TimeInterval = 20,
+                      replacing previousID: String? = nil) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let flow = controller.flow {
+            if let flow = controller.flow, flow.id != previousID {
                 if phases.contains(flow.phase) { return }
                 if flow.phase == "failed" { throw NativeFailure(message: "Unexpected failure: \(flow.message)") }
             }
@@ -254,10 +255,10 @@ final class ProtocolIntegrationTests: XCTestCase {
         }
     }
 
-    func testShareLinkOpenedBeforePageLoadsReceivesAutomatically() async throws {
-        let state = try await control("/refresh/text")
+    private func refreshedShareURL(_ kind: String) async throws -> URL {
+        let state = try await control("/refresh/" + kind)
         let links = try XCTUnwrap(state["links"] as? [String: [String: String]])
-        let link = try XCTUnwrap(links["text"])
+        let link = try XCTUnwrap(links[kind])
         var url = URLComponents()
         url.scheme = "https"
         url.host = "dl.boldman.net"
@@ -270,9 +271,12 @@ final class ProtocolIntegrationTests: XCTestCase {
             URLQueryItem(name: "opt", value: try XCTUnwrap(link["optCode"])),
             URLQueryItem(name: "did", value: try XCTUnwrap(state["deviceId"] as? String)),
         ]
+        return try XCTUnwrap(url.url)
+    }
 
+    func testShareLinksReceiveAutomaticallyOnColdLaunchAndFromAnExistingResult() async throws {
         let host = ShareWebViewController()
-        host.acceptLink(try XCTUnwrap(url.url))
+        host.acceptLink(try await refreshedShareURL("text"))
         host.loadViewIfNeeded()
         defer { host.controller?.suspendDiscovery() }
         let controller = try XCTUnwrap(host.controller)
@@ -290,6 +294,11 @@ final class ProtocolIntegrationTests: XCTestCase {
         XCTAssertTrue(page.contains("Share Complete"))
         XCTAssertTrue(page.contains("PC → Android 中文"))
         XCTAssertTrue(controller.shares.links.isEmpty)
+
+        let previousID = try XCTUnwrap(controller.flow?.id)
+        host.acceptLink(try await refreshedShareURL("link"))
+        try await wait(controller, phases: ["completed"], replacing: previousID)
+        XCTAssertEqual(controller.flow?.items.first?.content, "https://example.com/?q=snapget")
         try await finish(controller)
     }
 
