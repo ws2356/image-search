@@ -3,11 +3,23 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { HomeState, NativeAction } from './bridge'
+import installQr from './snapget-install-qr.svg'
 import appIcon from './snapget.png'
 
 defineProps<{ state: HomeState; error?: string; busy?: boolean }>()
 const emit = defineEmits<{ action: [action: NativeAction] }>()
 const sourcePickerOpen = ref(false)
+const mobileInstallUrl = 'https://www.boldman.net/snapget-install.html'
+const installCopyStatus = ref<'idle' | 'copied' | 'manual'>('idle')
+
+async function copyMobileInstallLink() {
+  try {
+    await navigator.clipboard.writeText(mobileInstallUrl)
+    installCopyStatus.value = 'copied'
+  } catch {
+    installCopyStatus.value = 'manual'
+  }
+}
 
 function choose(action: 'choose_clipboard' | 'choose_files') {
   sourcePickerOpen.value = false
@@ -56,12 +68,27 @@ function choose(action: 'choose_clipboard' | 'choose_files') {
         </span>
         <div><h2 id="receive-heading">Receive from Phone</h2><p>Ready when you are.</p></div>
       </div>
-      <p>Open SnapGet on your phone and select this computer. Incoming shares will appear automatically.</p>
+      <p>Open SnapGet on your phone, choose what to send, and select this computer under Nearby Computers.</p>
       <div class="computer-status" role="status">
         <span class="status-dot" :class="{ ready: state.ready }" aria-hidden="true"></span>
         <span>{{ state.ready ? state.pc_name : 'Starting SnapGet...' }}</span>
         <span v-if="state.ready" class="status-label">Ready to receive</span>
       </div>
+      <details class="mobile-install">
+        <summary>Get SnapGet on your phone</summary>
+        <div class="mobile-install-content">
+          <p>Scan with your phone’s camera to install SnapGet.</p>
+          <img :src="installQr" class="mobile-install-qr" alt="SnapGet mobile installation QR code" />
+          <el-button @click="copyMobileInstallLink">Copy install link</el-button>
+          <p class="install-copy-status" aria-live="polite">
+            <template v-if="installCopyStatus === 'copied'">Install link copied.</template>
+            <template v-else-if="installCopyStatus === 'manual'">Select and copy the link below.</template>
+          </p>
+          <input v-if="installCopyStatus === 'manual'" :value="mobileInstallUrl" readonly
+            class="mobile-install-link" aria-label="SnapGet install link"
+            @focus="($event.target as HTMLInputElement).select()" />
+        </div>
+      </details>
     </section>
     <p class="connection-note">Keep your phone and computer on the same network.</p>
 
@@ -108,6 +135,12 @@ p { margin: 0; color: var(--dts-color-text-secondary); line-height: 1.6; overflo
 .status-dot { width: var(--dts-space-s); height: var(--dts-space-s); border-radius: 50%; background: var(--dts-color-info); }
 .status-dot.ready { background: var(--dts-color-success); }
 .status-label { color: var(--dts-color-text-muted); }
+.mobile-install { border-top: var(--dts-border-width) solid var(--dts-color-border); padding-top: var(--dts-space-m); }
+.mobile-install summary { color: var(--dts-color-primary); cursor: pointer; font-weight: var(--dts-font-weight-semibold); }
+.mobile-install-content { display: grid; justify-items: center; gap: var(--dts-space-s); margin-top: var(--dts-space-m); text-align: center; }
+.mobile-install-qr { box-sizing: border-box; display: block; width: min(100%, var(--dts-backup-qr-size)); aspect-ratio: 1; padding: var(--dts-space-s); background: white; border-radius: var(--dts-radius-m); image-rendering: pixelated; }
+.install-copy-status { font-size: var(--dts-font-size-s); }
+.mobile-install-link { box-sizing: border-box; width: 100%; padding: var(--dts-space-s); border: var(--dts-border-width) solid var(--dts-color-border); border-radius: var(--dts-radius-s); background: var(--dts-color-bg-surface); color: inherit; font: inherit; font-size: var(--dts-font-size-s); }
 .connection-note { text-align: center; font-size: var(--dts-font-size-xs); color: var(--dts-color-text-muted); }
 .picker-intro { margin-bottom: var(--dts-space-m); }
 .source-options { display: flex; flex-direction: column; gap: var(--dts-space-s); }

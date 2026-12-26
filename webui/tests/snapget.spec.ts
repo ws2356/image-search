@@ -30,6 +30,7 @@ const selectedFile: HomeState = {
 
 afterEach(() => {
   delete (window as unknown as { pywebview?: unknown }).pywebview
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -102,14 +103,45 @@ describe('SnapGet views', () => {
 describe('SnapGet homepage', () => {
   const options = { global: { stubs: { teleport: true } } }
 
-  it('shows desktop sharing and receiver readiness without creating a QR', () => {
+  it('shows desktop sharing and receiver readiness with the install panel closed', () => {
     const wrapper = mount(SnapGetView, { ...options, props: { state: home } })
     expect(wrapper.get('h1').text()).toBe('SnapGet')
     expect(wrapper.text()).toContain('Share to Phone')
     expect(wrapper.text()).toContain('Receive from Phone')
     expect(wrapper.get('[role="status"]').text()).toContain('My computer')
+    expect(wrapper.get('.mobile-install').attributes('open')).toBeUndefined()
     expect(wrapper.find('.qr-code').exists()).toBe(false)
     expect(wrapper.emitted('action')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('shows the install QR and copies its link with an older native bridge', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    Object.assign(window, { pywebview: { api: { get_state: vi.fn().mockResolvedValue(home) } } })
+    const wrapper = mount(SnapGetApp, options)
+    await flushPromises()
+
+    const install = wrapper.get('.receive-card details')
+    await install.get('summary').trigger('click')
+    expect(install.attributes('open')).toBeDefined()
+    expect(install.get('img').attributes('src')).toContain('snapget-install-qr.svg')
+
+    await install.get('button').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('https://www.boldman.net/snapget-install.html')
+    expect(install.text()).toContain('Install link copied.')
+    wrapper.unmount()
+  })
+
+  it('offers the install link for manual copying if clipboard access is blocked', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Blocked')) } })
+    const wrapper = mount(SnapGetView, { ...options, props: { state: home } })
+    const install = wrapper.get('.receive-card details')
+    await install.get('summary').trigger('click')
+    await install.get('button').trigger('click')
+    await flushPromises()
+    expect(install.get('input').element.value).toBe('https://www.boldman.net/snapget-install.html')
     wrapper.unmount()
   })
 

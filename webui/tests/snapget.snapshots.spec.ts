@@ -45,7 +45,7 @@ it('home screen', () => {
   expect({
     heading: wrapper.get('h1').text(),
     sections: wrapper.findAll('h2').map(heading => heading.text()),
-    actions: wrapper.findAll('button').map(button => button.text()),
+    actions: wrapper.findAll('.send-card button, .receive-card summary').map(action => action.text()),
     status: wrapper.get('[role="status"]').text(),
   }).toMatchSnapshot()
   wrapper.unmount()

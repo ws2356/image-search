@@ -230,7 +230,7 @@ add("project", "PBXProject", attributes={"BuildIndependentTargetsInParallel": "Y
     buildConfigurationList=configurations("Project", {
         "SDKROOT": "iphoneos", "IPHONEOS_DEPLOYMENT_TARGET": "15.0", "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2", "CLANG_ENABLE_MODULES": "YES", "CLANG_ENABLE_OBJC_ARC": "YES",
-        "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "MARKETING_VERSION": "2.0.0", "CURRENT_PROJECT_VERSION": "6",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "MARKETING_VERSION": "2.0.0", "CURRENT_PROJECT_VERSION": "7",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator", "SUPPORTS_MACCATALYST": "NO",
     }, project_config=True),
     compatibilityVersion="Xcode 14.0", developmentRegion="en", hasScannedForEncodings=0,

@@ -14,10 +14,8 @@ cd "${WEB_DIR}"
 download_main="$(uv run --project "$repo_root" --frozen python -c "import json; print(json.load(open('$release_json'))['main']['download_url'])")"
 download_is="$(uv run --project "$repo_root" --frozen python -c "import json; print(json.load(open('$release_json'))['snapget']['download_url'])")"
 
-cp .env.example .env
-sed -i '' "s|AUSEARCH_MACOS_DOWNLOAD_URL=.*|AUSEARCH_MACOS_DOWNLOAD_URL=\"$download_main\"|" .env && \
-sed -i '' "s|INSTANTSHARE_MACOS_DOWNLOAD_URL=.*|INSTANTSHARE_MACOS_DOWNLOAD_URL=\"$download_is\"|" .env && \
-
-pnpm run build
+AUSEARCH_MACOS_DOWNLOAD_URL="$download_main" \
+    INSTANTSHARE_MACOS_DOWNLOAD_URL="$download_is" \
+    pnpm run build
 
 rsync -avz --delete --exclude='.DS_Store' dist/ "tc:${REMOTE_PATH%/}/"

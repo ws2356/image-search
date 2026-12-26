@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Help people who scan the desktop QR code install the companion app.
+     Author: Codex (GPT-6); Created: 2026-12-27 -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Install SnapGet</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            background: #0b111e;
+            color: #f8fafc;
+            font-family: system-ui, sans-serif;
+        }
+        body { margin: 0; padding: 24px; }
+        main {
+            box-sizing: border-box;
+            max-width: 420px;
+            margin: min(12vh, 80px) auto 0;
+            padding: 28px;
+            border: 1px solid #263449;
+            border-radius: 20px;
+            background: #131c2e;
+        }
+        h1 { margin: 0 0 12px; font-size: 1.75rem; line-height: 1.2; }
+        p { margin: 0; color: #b2bfd4; line-height: 1.55; }
+        p + p { margin-top: 16px; }
+        .store-link {
+            display: block;
+            margin: 24px 0 16px;
+            padding: 14px 16px;
+            border-radius: 8px;
+            background: #245fe6;
+            color: white;
+            font-weight: 650;
+            text-align: center;
+            text-decoration: none;
+        }
+        .store-link:hover { background: #1f52c9; }
+        #android-status { margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Install SnapGet</h1>
+        <p>Send files, photos, and text from your phone to your computer.</p>
+        <div id="ios-install">
+            <a id="app-store" class="store-link" href="__INSTANTSHARE_IOS_DOWNLOAD_URL__">Open in App Store</a>
+            <p>After installing, connect both devices to the same network. Open SnapGet on your phone, choose what to send, and select your computer under <strong>Nearby Computers</strong>.</p>
+        </div>
+        <p id="android-status">Android coming soon.</p>
+    </main>
+    <script>
+        const userAgent = navigator.userAgent;
+        const isAndroid = /Android/i.test(userAgent);
+        const isIPadWithDesktopSite = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+        const isIOS = /iPhone|iPad|iPod/i.test(userAgent) || isIPadWithDesktopSite;
+
+        if (isAndroid) {
+            document.getElementById('ios-install').hidden = true;
+        } else if (isIOS) {
+            document.getElementById('android-status').hidden = true;
+            const appStore = document.getElementById('app-store');
+            if (appStore.protocol === 'https:' && appStore.hostname === 'apps.apple.com') {
+                window.location.assign(appStore.href.replace(/^https:/, 'itms-apps:'));
+            }
+        }
+    </script>
+</body>
+</html>

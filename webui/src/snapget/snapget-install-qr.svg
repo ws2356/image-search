@@ -1,0 +1,40 @@
+<!-- Keep the public install QR available with every version of the desktop bridge.
+     Payload: https://www.boldman.net/snapget-install.html
+     Author: Codex (GPT-6); Created: 2026-12-27 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges">
+  <path fill="white" d="M0 0h41v41H0z"/>
+  <path fill="#0f172a" d="
+    M4 4h7v1h-7z M13 4h1v1h-1z M15 4h1v1h-1z M18 4h1v1h-1z M22 4h1v1h-1z M26 4h1v1h-1z M30 4h7v1h-7z
+    M4 5h1v1h-1z M10 5h1v1h-1z M12 5h1v1h-1z M15 5h1v1h-1z M17 5h2v1h-2z M20 5h2v1h-2z M25 5h2v1h-2z M28 5h1v1h-1z M30 5h1v1h-1z M36 5h1v1h-1z
+    M4 6h1v1h-1z M6 6h3v1h-3z M10 6h1v1h-1z M12 6h2v1h-2z M16 6h2v1h-2z M20 6h5v1h-5z M27 6h2v1h-2z M30 6h1v1h-1z M32 6h3v1h-3z M36 6h1v1h-1z
+    M4 7h1v1h-1z M6 7h3v1h-3z M10 7h1v1h-1z M12 7h4v1h-4z M23 7h1v1h-1z M28 7h1v1h-1z M30 7h1v1h-1z M32 7h3v1h-3z M36 7h1v1h-1z
+    M4 8h1v1h-1z M6 8h3v1h-3z M10 8h1v1h-1z M13 8h1v1h-1z M15 8h2v1h-2z M19 8h1v1h-1z M22 8h1v1h-1z M28 8h1v1h-1z M30 8h1v1h-1z M32 8h3v1h-3z M36 8h1v1h-1z
+    M4 9h1v1h-1z M10 9h1v1h-1z M13 9h1v1h-1z M16 9h1v1h-1z M18 9h1v1h-1z M20 9h1v1h-1z M24 9h3v1h-3z M28 9h1v1h-1z M30 9h1v1h-1z M36 9h1v1h-1z
+    M4 10h7v1h-7z M12 10h1v1h-1z M14 10h1v1h-1z M16 10h1v1h-1z M18 10h1v1h-1z M20 10h1v1h-1z M22 10h1v1h-1z M24 10h1v1h-1z M26 10h1v1h-1z M28 10h1v1h-1z M30 10h7v1h-7z
+    M12 11h4v1h-4z M18 11h1v1h-1z M26 11h1v1h-1z
+    M4 12h1v1h-1z M10 12h1v1h-1z M12 12h3v1h-3z M17 12h3v1h-3z M21 12h1v1h-1z M26 12h5v1h-5z M33 12h3v1h-3z
+    M5 13h1v1h-1z M7 13h3v1h-3z M15 13h2v1h-2z M19 13h1v1h-1z M23 13h1v1h-1z M26 13h2v1h-2z M32 13h3v1h-3z
+    M6 14h1v1h-1z M10 14h2v1h-2z M13 14h1v1h-1z M16 14h1v1h-1z M19 14h1v1h-1z M22 14h1v1h-1z M25 14h1v1h-1z M28 14h3v1h-3z M32 14h1v1h-1z M34 14h2v1h-2z
+    M4 15h1v1h-1z M7 15h2v1h-2z M12 15h5v1h-5z M18 15h1v1h-1z M23 15h2v1h-2z M26 15h2v1h-2z M31 15h5v1h-5z
+    M5 16h1v1h-1z M8 16h4v1h-4z M17 16h6v1h-6z M24 16h3v1h-3z M28 16h4v1h-4z M35 16h1v1h-1z
+    M6 17h1v1h-1z M9 17h1v1h-1z M15 17h2v1h-2z M18 17h1v1h-1z M20 17h1v1h-1z M24 17h4v1h-4z M30 17h2v1h-2z M33 17h1v1h-1z M35 17h2v1h-2z
+    M5 18h2v1h-2z M8 18h1v1h-1z M10 18h3v1h-3z M17 18h2v1h-2z M23 18h1v1h-1z M25 18h2v1h-2z M29 18h3v1h-3z M35 18h1v1h-1z
+    M5 19h1v1h-1z M14 19h1v1h-1z M16 19h1v1h-1z M18 19h2v1h-2z M22 19h2v1h-2z M26 19h1v1h-1z M29 19h1v1h-1z M31 19h1v1h-1z M33 19h2v1h-2z M36 19h1v1h-1z
+    M5 20h2v1h-2z M8 20h3v1h-3z M12 20h1v1h-1z M16 20h1v1h-1z M20 20h4v1h-4z M26 20h4v1h-4z M31 20h3v1h-3z M36 20h1v1h-1z
+    M6 21h3v1h-3z M12 21h1v1h-1z M14 21h1v1h-1z M16 21h1v1h-1z M19 21h5v1h-5z M25 21h1v1h-1z M27 21h4v1h-4z M33 21h2v1h-2z M36 21h1v1h-1z
+    M5 22h2v1h-2z M10 22h2v1h-2z M15 22h5v1h-5z M23 22h2v1h-2z M27 22h1v1h-1z M31 22h1v1h-1z M33 22h2v1h-2z M36 22h1v1h-1z
+    M4 23h3v1h-3z M8 23h2v1h-2z M12 23h2v1h-2z M16 23h2v1h-2z M21 23h5v1h-5z M27 23h1v1h-1z M30 23h1v1h-1z M32 23h4v1h-4z
+    M9 24h2v1h-2z M12 24h4v1h-4z M18 24h3v1h-3z M23 24h4v1h-4z M28 24h2v1h-2z M31 24h3v1h-3z M35 24h2v1h-2z
+    M4 25h2v1h-2z M8 25h1v1h-1z M11 25h1v1h-1z M16 25h1v1h-1z M20 25h3v1h-3z M24 25h1v1h-1z M26 25h2v1h-2z M31 25h2v1h-2z M34 25h1v1h-1z
+    M4 26h1v1h-1z M9 26h2v1h-2z M12 26h1v1h-1z M17 26h1v1h-1z M19 26h3v1h-3z M24 26h3v1h-3z M28 26h2v1h-2z M33 26h1v1h-1z M35 26h1v1h-1z
+    M4 27h1v1h-1z M6 27h1v1h-1z M14 27h1v1h-1z M16 27h1v1h-1z M18 27h1v1h-1z M29 27h2v1h-2z M33 27h2v1h-2z
+    M4 28h3v1h-3z M8 28h1v1h-1z M10 28h2v1h-2z M16 28h1v1h-1z M19 28h2v1h-2z M23 28h2v1h-2z M27 28h6v1h-6z
+    M12 29h3v1h-3z M16 29h5v1h-5z M23 29h2v1h-2z M27 29h2v1h-2z M32 29h1v1h-1z M34 29h1v1h-1z M36 29h1v1h-1z
+    M4 30h7v1h-7z M16 30h4v1h-4z M22 30h1v1h-1z M24 30h2v1h-2z M27 30h2v1h-2z M30 30h1v1h-1z M32 30h1v1h-1z M34 30h1v1h-1z
+    M4 31h1v1h-1z M10 31h1v1h-1z M13 31h2v1h-2z M18 31h2v1h-2z M24 31h1v1h-1z M27 31h2v1h-2z M32 31h3v1h-3z M36 31h1v1h-1z
+    M4 32h1v1h-1z M6 32h3v1h-3z M10 32h1v1h-1z M15 32h1v1h-1z M22 32h1v1h-1z M25 32h1v1h-1z M28 32h6v1h-6z M35 32h1v1h-1z
+    M4 33h1v1h-1z M6 33h3v1h-3z M10 33h1v1h-1z M13 33h1v1h-1z M15 33h1v1h-1z M17 33h1v1h-1z M20 33h1v1h-1z M24 33h4v1h-4z M29 33h1v1h-1z M31 33h4v1h-4z M36 33h1v1h-1z
+    M4 34h1v1h-1z M6 34h3v1h-3z M10 34h1v1h-1z M13 34h1v1h-1z M17 34h1v1h-1z M20 34h1v1h-1z M22 34h1v1h-1z M24 34h2v1h-2z M28 34h1v1h-1z M31 34h6v1h-6z
+    M4 35h1v1h-1z M10 35h1v1h-1z M13 35h5v1h-5z M19 35h2v1h-2z M23 35h2v1h-2z M26 35h2v1h-2z M30 35h5v1h-5z
+    M4 36h7v1h-7z M12 36h1v1h-1z M14 36h5v1h-5z M21 36h1v1h-1z M23 36h1v1h-1z M26 36h3v1h-3z M31 36h1v1h-1z M35 36h1v1h-1z"/>
+</svg>

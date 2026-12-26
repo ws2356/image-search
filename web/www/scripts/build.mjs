@@ -37,7 +37,7 @@ for (const entry of await readdir(distDir)) {
   let html = await readFile(filePath, "utf8");
 
   for (const [key, value] of Object.entries(env)) {
-    html = html.replaceAll(`__${key}__`, escapeHtmlAttribute(value));
+    html = html.replaceAll(`__${key}__`, () => escapeHtmlAttribute(process.env[key] ?? value));
   }
 
   for (const [original, hashed] of renameMap) {

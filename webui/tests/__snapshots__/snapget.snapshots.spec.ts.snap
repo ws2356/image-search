@@ -49,6 +49,7 @@ exports[`home screen 1`] = `
 {
   "actions": [
     "Share to Phone",
+    "Get SnapGet on your phone",
   ],
   "heading": "SnapGet",
   "sections": [
