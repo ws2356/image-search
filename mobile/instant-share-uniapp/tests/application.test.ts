@@ -19,6 +19,11 @@ const empty = (revision: number): ApplicationSnapshot => ({
 const flow = (phase: TransferFlow["phase"]): TransferFlow => ({
   id: "flow", mode: "receive", phase, name: "PC", message: "", completed: 0, total: 0, items: [],
 });
+const shareLink = "https://dl.boldman.net/share?ips=127.0.0.1&p=8080&sp=9443&sid=session&opt=1234";
+
+function reply(result: unknown) {
+  window.SnapGetReceive!({ version: 1, id: sent.at(-1)!.id, ok: true, result });
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -142,6 +147,84 @@ describe("application snapshot ownership", () => {
     await pending;
     expect(sent.map((request) => request.method)).toEqual(["receive"]);
     expect(controller.state.snapshot.links).toEqual([link]);
+    controller.dispose();
+  });
+
+  it("starts a cold-open share as soon as the mobile bridge snapshot is ready", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    const connecting = controller.connect();
+    reply({ available: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["status", "snapshot"]);
+    reply({ ...empty(1), links: [shareLink] });
+    await connecting;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toMatchObject({ method: "receive", params: { link: { sessionId: "session" } } });
+
+    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("receiving") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.filter(({ method }) => method === "receive")).toHaveLength(1);
+    reply({ ...empty(3), links: [shareLink], flow: flow("receiving") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toMatchObject({ method: "dismissLink", params: { link: shareLink } });
+    reply({ ...empty(4), flow: flow("receiving") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.state.snapshot.links).toEqual([]);
+    controller.dispose();
+  });
+
+  it("waits for the current flow and its result to close before receiving a new link", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    controller.state.available = true;
+    window.SnapGetEvent!({ ...empty(1), links: [shareLink], flow: flow("sending") });
+    await vi.advanceTimersByTimeAsync(0);
+    window.SnapGetEvent!({ ...empty(2), links: [shareLink], flow: flow("completed") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(0);
+
+    const finish = controller.action("finish", { flowId: "flow" });
+    window.SnapGetEvent!({ ...empty(3), links: [shareLink] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["finish"]);
+    reply({ ...empty(4), links: [shareLink] });
+    await finish;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["finish", "receive"]);
+    controller.dispose();
+  });
+
+  it("offers a manual retry after an automatic start fails without repeating the request", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    controller.state.available = true;
+    window.SnapGetEvent!({ ...empty(1), links: [shareLink] });
+    await vi.advanceTimersByTimeAsync(0);
+    window.SnapGetReceive!({
+      version: 1, id: sent[0].id, ok: false, error: { code: "NATIVE_ERROR", message: "Unable to start" },
+    });
+    await vi.waitFor(() => expect(controller.state.linkAwaitingRetry).toBe(shareLink));
+    window.SnapGetEvent!({ ...empty(2), links: [shareLink] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["receive"]);
+    expect(controller.state.error).toContain("Unable to start");
+    controller.dispose();
+  });
+
+  it("does not duplicate a share delivered while the in-app scanner is open", async () => {
+    const controller = new ApplicationController(new NativeBridge());
+    controller.state.available = true;
+    const scan = controller.scan();
+    window.SnapGetEvent!({ ...empty(1), links: [shareLink] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ method }) => method)).toEqual(["scanShareLink"]);
+    reply({ text: shareLink });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)?.method).toBe("receive");
+    reply({ ...empty(2), links: [shareLink], flow: flow("receiving") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)?.method).toBe("dismissLink");
+    reply({ ...empty(3), flow: flow("receiving") });
+    await scan;
+    expect(sent.map(({ method }) => method)).toEqual(["scanShareLink", "receive", "dismissLink"]);
     controller.dispose();
   });
 

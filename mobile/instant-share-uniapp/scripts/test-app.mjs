@@ -690,12 +690,9 @@ try {
       shell("am", "force-stop", packageName);
       shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
       await connect();
-      await until(async () => (await body()).includes("Incoming share link"), "cold VIEW");
-      await click("Receive");
     } else {
       shell("am", "start", "-n", `${packageName}/.SnapGetEntry`, "-a", "android.intent.action.VIEW", "-d", link.toString());
       await appForeground();
-      await click("Receive");
     }
     if (kind === "partial") {
       await until(async () => (await body()).includes("Some items could not be received"), "partial receive");

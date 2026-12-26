@@ -37,7 +37,14 @@ const flowIcons: Record<string, string> = { completed: "passed", partial: "warni
 const flowIcon = computed(() => flowIcons[flow.value?.phase ?? ""] ?? "exchange");
 const percent = (completed: number, total: number) => total > 0 ? Math.min(100, Math.round(completed / total * 100)) : 0;
 watch([sourcePickerOpen, settingsOpen, dialogOpen], (open) => { void controller.setOverlayOpen(open.some(Boolean)); });
-watch(() => flow.value?.id, () => { pin.value = ""; previews.value = {}; });
+watch(() => flow.value?.id, () => {
+  pin.value = "";
+  previews.value = {};
+  if (flow.value?.mode === "receive") {
+    settingsOpen.value = false;
+    sourcePickerOpen.value = false;
+  }
+});
 
 async function refresh() {
   await controller.connect();
@@ -193,12 +200,12 @@ onUnmounted(() => {
       </section>
       <section class="card" aria-label="Receive from Computer">
         <h2>Receive from Computer</h2><p class="muted">Scan the QR code shown on your computer.</p>
-        <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy" @click="controller.scan()">Scan QR Code</VanButton>
-        <article v-for="link in state.snapshot.links" :key="link" class="pending-link">
-          <p>Incoming share link</p>
+        <VanButton block type="primary" icon="scan" :disabled="!state.available || state.busy || state.scanning" @click="controller.scan()">Scan QR Code</VanButton>
+        <article v-if="state.linkAwaitingRetry" class="pending-link">
+          <p>Couldn’t start receiving this share.</p>
           <div class="item-actions">
-            <VanButton size="small" type="primary" :disabled="state.busy" @click="controller.receiveLink(link)">Receive</VanButton>
-            <VanButton size="small" plain @click="controller.action('dismissLink', { link })">Ignore</VanButton>
+            <VanButton size="small" type="primary" :disabled="state.busy || state.scanning" @click="controller.receiveLink(state.linkAwaitingRetry)">Retry Receive</VanButton>
+            <VanButton size="small" plain :disabled="state.busy || state.scanning" @click="controller.action('dismissLink', { link: state.linkAwaitingRetry })">Ignore</VanButton>
           </div>
         </article>
       </section>

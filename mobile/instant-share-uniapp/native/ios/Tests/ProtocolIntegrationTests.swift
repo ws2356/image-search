@@ -254,6 +254,45 @@ final class ProtocolIntegrationTests: XCTestCase {
         }
     }
 
+    func testShareLinkOpenedBeforePageLoadsReceivesAutomatically() async throws {
+        let state = try await control("/refresh/text")
+        let links = try XCTUnwrap(state["links"] as? [String: [String: String]])
+        let link = try XCTUnwrap(links["text"])
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "dl.boldman.net"
+        url.path = "/share"
+        url.queryItems = [
+            URLQueryItem(name: "ips", value: "127.0.0.1"),
+            URLQueryItem(name: "p", value: String(try XCTUnwrap(state["httpPort"] as? Int))),
+            URLQueryItem(name: "sp", value: String(try XCTUnwrap(state["tlsPort"] as? Int))),
+            URLQueryItem(name: "sid", value: try XCTUnwrap(link["sessionId"])),
+            URLQueryItem(name: "opt", value: try XCTUnwrap(link["optCode"])),
+            URLQueryItem(name: "did", value: try XCTUnwrap(state["deviceId"] as? String)),
+        ]
+
+        let host = ShareWebViewController()
+        host.acceptLink(try XCTUnwrap(url.url))
+        host.loadViewIfNeeded()
+        defer { host.controller?.suspendDiscovery() }
+        let controller = try XCTUnwrap(host.controller)
+        let web = try XCTUnwrap(host.view.subviews.compactMap { $0 as? WKWebView }.first)
+        try await wait(controller, phases: ["completed"])
+        XCTAssertEqual(controller.flow?.items.first?.content, "PC → Android 中文")
+
+        let deadline = Date().addingTimeInterval(5)
+        var page = ""
+        while Date() < deadline {
+            page = try await web.evaluateJavaScript("document.body.innerText") as? String ?? ""
+            if page.contains("Share Complete"), page.contains("PC → Android 中文"), controller.shares.links.isEmpty { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(page.contains("Share Complete"))
+        XCTAssertTrue(page.contains("PC → Android 中文"))
+        XCTAssertTrue(controller.shares.links.isEmpty)
+        try await finish(controller)
+    }
+
     func testUnifiedReceiveForEveryContentTypeAndPartialRetry() async throws {
         let (controller, endpoint) = try await makeController()
         for kind in ["text", "html", "link", "image", "file", "batch", "mixed", "partial"] {

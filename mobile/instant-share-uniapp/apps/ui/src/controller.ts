@@ -3,7 +3,7 @@
  * Author: GPT-6 (Codex)
  * Created: 2026-12-05
  */
-import { reactive } from "vue";
+import { reactive, watch } from "vue";
 import { parseShareLink, safeExternalLink, type ApplicationSnapshot, type DiscoveredDevice, type NativeEvent } from "@snapget/core";
 import { NativeBridge } from "./native";
 
@@ -15,7 +15,9 @@ export class ApplicationController {
     discoveryError: "",
     searching: false,
     busy: false,
+    scanning: false,
     preparingContent: false,
+    linkAwaitingRetry: "",
     selectedPayloadId: "",
     snapshot: {
       revision: 0, hasSucceeded: false, peers: [], devices: [], inbox: [], links: [], entryError: "",
@@ -23,19 +25,41 @@ export class ApplicationController {
   });
   onBack: () => void = () => {};
   private unsubscribe: () => void;
+  private stopAutoReceive: () => void;
   private searchTimer?: ReturnType<typeof setTimeout>;
   private pendingActions = 0;
+  private attemptedLink?: string;
 
   constructor(private readonly bridge: NativeBridge) {
     this.unsubscribe = bridge.subscribe((event) => this.receive(event));
+    this.stopAutoReceive = watch(
+      () => ({
+        link: this.state.snapshot.links[0],
+        ready: this.state.available && !this.state.busy && !this.state.scanning && !this.state.snapshot.flow,
+      }),
+      async ({ link, ready }) => {
+        if (link !== this.attemptedLink) {
+          this.attemptedLink = undefined;
+          this.state.linkAwaitingRetry = "";
+        }
+        if (!link || !ready || link === this.attemptedLink) return;
+        this.attemptedLink = link;
+        if (!await this.receiveLink(link) && this.state.snapshot.links[0] === link) {
+          this.state.linkAwaitingRetry = link;
+        }
+      },
+    );
   }
 
   async connect(): Promise<void> {
     try {
       const status = await this.bridge.request<{ available: boolean; message: string }>("status");
-      this.state.available = status.available;
-      if (!status.available) throw new Error(status.message);
+      if (!status.available) {
+        this.state.available = false;
+        throw new Error(status.message);
+      }
       this.apply(await this.bridge.request<ApplicationSnapshot>("snapshot"));
+      this.state.available = true;
     } catch (error) {
       this.state.error = message(error);
     }
@@ -53,22 +77,28 @@ export class ApplicationController {
   }
 
   async scan(): Promise<void> {
+    if (this.state.scanning || this.state.busy) return;
+    this.state.scanning = true;
     this.state.error = "";
     try {
       const result = await this.bridge.request<{ text: string }>("scanShareLink", {}, 300_000);
       await this.receiveLink(result.text);
     } catch (error) {
       this.state.error = message(error);
+    } finally {
+      this.state.scanning = false;
     }
   }
 
-  async receiveLink(link: string): Promise<void> {
+  async receiveLink(link: string): Promise<boolean> {
     this.state.error = "";
     try {
       const parsed = parseShareLink(link);
-      if (await this.action("receive", { link: parsed })) await this.action("dismissLink", { link });
+      if (!await this.action("receive", { link: parsed })) return false;
+      return !this.state.snapshot.links.includes(link) || await this.action("dismissLink", { link });
     } catch (error) {
       this.state.error = message(error);
+      return false;
     }
   }
 
@@ -122,6 +152,7 @@ export class ApplicationController {
 
   dispose(): void {
     clearTimeout(this.searchTimer);
+    this.stopAutoReceive();
     this.unsubscribe();
     this.bridge.dispose();
   }
