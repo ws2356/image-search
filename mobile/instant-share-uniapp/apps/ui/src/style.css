@@ -17,7 +17,7 @@ p + p { margin-top: var(--sg-space-2); }
 .brand-copy { flex: 1; min-width: 0; }
 .settings-button { width: 44px; min-width: 44px; padding: 0; border: 0; background: transparent; color: var(--sg-text); font-size: var(--sg-text-title); }
 .settings-heading { display: flex; align-items: center; gap: var(--sg-space-4); padding: var(--sg-space-4) 0 var(--sg-space-5); }
-.settings-back-button { border: 0; background: transparent; }
+.back-button { border: 0; background: transparent; }
 .settings-heading h1 { font-size: var(--sg-text-title); letter-spacing: normal; }
 .brand-mark { display: block; flex-shrink: 0; }
 .card { background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: var(--sg-radius-card); padding: var(--sg-space-5); margin-bottom: var(--sg-space-4); box-shadow: var(--sg-shadow); }
@@ -63,7 +63,6 @@ p + p { margin-top: var(--sg-space-2); }
 .item-title p { font-size: var(--sg-text-small); }
 .file-icon { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--sg-radius-small); background: var(--sg-primary-soft); color: var(--sg-primary); font-size: var(--sg-text-title); }
 .item-heading .van-tag { flex-shrink: 0; }
-.flow-navigation { display: flex; justify-content: space-between; gap: var(--sg-space-2); }
 .flow-heading { text-align: center; padding: var(--sg-space-5) var(--sg-space-3); }
 .state-icon { width: 72px; height: 72px; margin: 0 auto var(--sg-space-4); display: grid; place-items: center; border-radius: var(--sg-radius-card); background: var(--sg-primary-soft); color: var(--sg-primary); font-size: 36px; }
 .completed .state-icon { background: var(--sg-success-soft); color: var(--sg-success); }

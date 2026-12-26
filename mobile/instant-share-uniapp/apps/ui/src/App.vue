@@ -150,9 +150,8 @@ onUnmounted(() => {
     </section>
     <SettingsPage v-if="settingsOpen" :peers="state.snapshot.peers" :busy="!state.available || state.busy || active" @back="settingsOpen = false" @forget="controller.action('forget', { deviceId: $event })" />
     <section v-else-if="flow" :key="flow.id" class="flow" aria-label="Current Share">
-      <nav class="flow-navigation" aria-label="Share navigation">
-        <VanButton icon="arrow-left" aria-label="Back" plain :disabled="dialogOpen" @click="finish">Back</VanButton>
-        <VanButton icon="scan" aria-label="Scan QR Code" plain :disabled="scanDisabled || dialogOpen" @click="controller.scan()">Scan QR Code</VanButton>
+      <nav aria-label="Share navigation">
+        <VanButton class="back-button" icon="arrow-left" aria-label="Back" :disabled="dialogOpen" @click="finish">Back</VanButton>
       </nav>
       <div class="flow-heading" :class="flow.phase">
         <div class="state-icon" aria-hidden="true"><VanLoading v-if="active && flow.phase !== 'pin'" size="32" /><VanIcon v-else :name="flowIcon" /></div>
